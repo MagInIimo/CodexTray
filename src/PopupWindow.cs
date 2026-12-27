@@ -19,7 +19,6 @@ namespace CodexTray
         private bool _isLight;
         private CodexSnapshot _snapshot = new CodexSnapshot();
         private string _updateTag;
-        private string _updateUrl;
         private string _statusLogText = "";
         private bool _isSending;
 
@@ -121,13 +120,14 @@ namespace CodexTray
         public void SetUpdateAvailable(string tag, string url)
         {
             _updateTag = tag;
-            _updateUrl = url;
             if (_updateBtn != null)
             {
                 if (!string.IsNullOrEmpty(tag))
                 {
                     _updateBtn.Content = "↑ Update";
-                    _updateBtn.ToolTip = Loc.T("Новая версия " + tag, "New version " + tag);
+                    SetTip(_updateBtn, Loc.T(
+                        "Доступна новая версия " + tag + " — нажмите, чтобы открыть страницу скачивания на GitHub",
+                        "New version " + tag + " available — click to open the GitHub download page"));
                     _updateBtn.Visibility = Visibility.Visible;
                 }
                 else
@@ -135,6 +135,61 @@ namespace CodexTray
                     _updateBtn.Visibility = Visibility.Collapsed;
                 }
             }
+        }
+
+        private static void OpenUrlSafe(string url)
+        {
+            string target = string.IsNullOrEmpty(url) ? UpdateChecker.LatestReleasePageUrl : url;
+            try
+            {
+                Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+            }
+            catch
+            {
+                try { Process.Start("explorer.exe", "\"" + target + "\""); } catch { }
+            }
+        }
+
+        private void SetTip(FrameworkElement el, string text)
+        {
+            if (el == null || string.IsNullOrEmpty(text)) return;
+            ToolTipService.SetInitialShowDelay(el, 500);
+            ToolTipService.SetBetweenShowDelay(el, 0);
+            ToolTipService.SetShowDuration(el, 12000);
+            ToolTipService.SetPlacement(el, PlacementMode.Top);
+            ToolTipService.SetVerticalOffset(el, -4);
+            el.ToolTip = new ToolTip
+            {
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(0),
+                HasDropShadow = false,
+                Content = new Border
+                {
+                    CornerRadius = new CornerRadius(8),
+                    Background = Theme.FreezeBrush(_palette.PopupBg),
+                    BorderBrush = Theme.FreezeBrush(_palette.PopupBorder),
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(10, 6, 10, 6),
+                    MaxWidth = 248,
+                    Effect = new DropShadowEffect
+                    {
+                        BlurRadius = 12,
+                        ShadowDepth = 2,
+                        Opacity = _isLight ? 0.16 : 0.45,
+                        Color = Colors.Black
+                    },
+                    Child = new TextBlock
+                    {
+                        Text = text,
+                        TextWrapping = TextWrapping.Wrap,
+                        FontFamily = Theme.UiFont,
+                        FontSize = 10.6,
+                        LineHeight = 14.5,
+                        Foreground = Theme.FreezeBrush(_palette.ValueText)
+                    }
+                }
+            };
         }
 
         public void SetLogLine(string msg)
@@ -206,10 +261,15 @@ namespace CodexTray
                 _isLight ? Color.FromRgb(0x03, 0x69, 0xA1) : Color.FromRgb(0xE0, 0xF2, 0xFE));
             _updateBtn.Margin = new Thickness(6, 0, 5, 0);
             _updateBtn.Visibility = string.IsNullOrEmpty(_updateTag) ? Visibility.Collapsed : Visibility.Visible;
+            if (!string.IsNullOrEmpty(_updateTag))
+            {
+                SetTip(_updateBtn, Loc.T(
+                    "Доступна новая версия " + _updateTag + " — нажмите, чтобы открыть страницу скачивания на GitHub",
+                    "New version " + _updateTag + " available — click to open the GitHub download page"));
+            }
             _updateBtn.Click += delegate
             {
-                string url = string.IsNullOrEmpty(_updateUrl) ? UpdateChecker.LatestReleasePageUrl : _updateUrl;
-                try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+                OpenUrlSafe(UpdateChecker.LatestReleasePageUrl);
             };
             Grid.SetColumn(_updateBtn, 1);
             header.Children.Add(_updateBtn);
@@ -218,7 +278,7 @@ namespace CodexTray
             Button langBtn = MakeSmallHeaderButton(Loc.IsRu ? "RU" : "EN",
                 _palette.ButtonBg, _palette.CardBorder, _palette.MutedText);
             langBtn.Margin = new Thickness(0, 0, 5, 0);
-            langBtn.ToolTip = Loc.T("Язык: RU / EN", "Language: RU / EN");
+            SetTip(langBtn, Loc.T("Переключить язык интерфейса (русский / английский)", "Switch interface language (Russian / English)"));
             langBtn.Click += delegate
             {
                 string next = Loc.IsRu ? "en" : "ru";
@@ -236,7 +296,7 @@ namespace CodexTray
             heartBtn.FontSize = 11.5;
             heartBtn.Padding = new Thickness(7, 2, 7, 2);
             heartBtn.Margin = new Thickness(0, 0, 5, 0);
-            heartBtn.ToolTip = Loc.T("Поддержать проект", "Support project");
+            SetTip(heartBtn, Loc.T("Поддержать разработку CodexTray (реквизиты кошельков)", "Support CodexTray development (crypto wallets)"));
             heartBtn.Click += delegate { if (SupportRequested != null) SupportRequested(); };
             Grid.SetColumn(heartBtn, 3);
             header.Children.Add(heartBtn);
@@ -249,6 +309,7 @@ namespace CodexTray
                 Padding = new Thickness(8, 3, 8, 3),
                 VerticalAlignment = VerticalAlignment.Center
             };
+            SetTip(statusPill, Loc.T("Текущий статус отслеживания выбранных чатов Codex", "Current monitoring status for selected Codex chats"));
             StackPanel statusSp = new StackPanel { Orientation = Orientation.Horizontal };
             _statusDot = new Ellipse { Width = 6, Height = 6, Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center };
             _statusBadgeText = new TextBlock
@@ -490,7 +551,7 @@ namespace CodexTray
             refBtn.FontSize = 11.5;
             refBtn.Padding = new Thickness(7, 1, 7, 2);
             refBtn.Margin = new Thickness(0, 0, 6, 0);
-            refBtn.ToolTip = Loc.T("Обновить список чатов", "Refresh chats");
+            SetTip(refBtn, Loc.T("Перечитать логи Codex и обновить список чатов", "Rescan Codex logs and refresh the chat list"));
             refBtn.Click += delegate { _lastChatListKey = null; if (RefreshThreadsRequested != null) RefreshThreadsRequested(); };
             rightCtrl.Children.Add(refBtn);
 
@@ -500,6 +561,7 @@ namespace CodexTray
                 Foreground = Theme.FreezeBrush(Color.FromRgb(0x34, 0xD3, 0x99)),
                 VerticalAlignment = VerticalAlignment.Center
             };
+            SetTip(_autoStatusBig, Loc.T("Включено ли автоматическое продолжение после сброса 5ч лимита", "Whether auto-continue after 5h limit reset is enabled"));
             rightCtrl.Children.Add(_autoStatusBig);
             Grid.SetColumn(rightCtrl, 2);
             top.Children.Add(rightCtrl);
@@ -535,6 +597,9 @@ namespace CodexTray
                 if (SettingsChanged != null) SettingsChanged();
             });
             _pillAutoAfterReset.Margin = new Thickness(0, 0, 3, 0);
+            SetTip(_pillAutoAfterReset, Loc.T(
+                "Автоматически отправлять текст в отмеченные чаты, когда сбросится 5-часовой лимит",
+                "Automatically send your message to checked chats once the 5-hour limit resets"));
 
             _pillOnlyLimit = MakeToggleChip(Loc.T("Только при лимите", "Only on limit"), _config.OnlyOnLimit, delegate
             {
@@ -544,6 +609,9 @@ namespace CodexTray
                 if (SettingsChanged != null) SettingsChanged();
             });
             _pillOnlyLimit.Margin = new Thickness(3, 0, 0, 0);
+            SetTip(_pillOnlyLimit, Loc.T(
+                "Писать только в те чаты, которые реально остановились из-за 5ч лимита (завершённые чаты не трогает)",
+                "Only message chats that actually stopped on a 5h usage limit (skips finished chats)"));
             toggleGrid.Children.Add(_pillAutoAfterReset);
             toggleGrid.Children.Add(_pillOnlyLimit);
             sp.Children.Add(toggleGrid);
@@ -565,6 +633,7 @@ namespace CodexTray
             _msgBox.LostFocus += delegate { SaveInputs(); };
             Border msgWrap = WrapInput(_msgBox);
             msgWrap.Margin = new Thickness(0, 0, 8, 0);
+            SetTip(msgWrap, Loc.T("Текст, который виджет отправит в чат (например, «продолжай»)", "Message text sent to each selected chat (for example, \"continue\")"));
             Grid.SetColumn(msgWrap, 1);
             msgRow.Children.Add(msgWrap);
 
@@ -572,9 +641,9 @@ namespace CodexTray
             {
                 Text = Loc.T("Задержка:", "Delay:"), FontFamily = Theme.UiFont, FontSize = 9.8,
                 Foreground = Theme.FreezeBrush(_palette.MutedText), VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 4, 0),
-                ToolTip = Loc.T("Секунд ожидания после сброса лимита", "Extra seconds to wait after reset")
+                Margin = new Thickness(0, 0, 4, 0)
             };
+            SetTip(dLbl, Loc.T("Сколько секунд подождать после времени сброса перед отправкой (от 5 до 600 с)", "Seconds to wait after the reset timestamp before sending (5–600 s)"));
             Grid.SetColumn(dLbl, 2);
             msgRow.Children.Add(dLbl);
 
@@ -582,6 +651,7 @@ namespace CodexTray
             _bufBox.TextAlignment = TextAlignment.Center;
             _bufBox.LostFocus += delegate { SaveInputs(); };
             Border bufWrap = WrapInput(_bufBox);
+            SetTip(bufWrap, Loc.T("Запас в секундах после сброса, чтобы лимит точно обновился на сервере", "Extra buffer in seconds after reset so the limit is definitely cleared"));
             Grid.SetColumn(bufWrap, 3);
             msgRow.Children.Add(bufWrap);
             sp.Children.Add(msgRow);
@@ -596,10 +666,16 @@ namespace CodexTray
             UniformGrid modeGrp = new UniformGrid { Columns = 2 };
             _modeUiBtn = MakeSegmentButton(Loc.T("Скрытно", "Stealth"), 10.2, new Thickness(2, 0, 2, 0));
             _modeUiBtn.Height = 22;
+            SetTip(_modeUiBtn, Loc.T(
+                "Скрытно открывает чат в Codex, сам находит поле ввода, отправляет текст, возвращает мышку и сворачивает окно",
+                "Stealthily opens the chat in Codex, auto-detects the input box, sends the message, restores cursor & minimizes Codex back"));
             _modeUiBtn.Click += delegate { _config.SendMethod = "ui"; _config.Save(); UpdateToggleHighlights(); };
             _modeCliBtn = MakeSegmentButton("CLI", 10.2, new Thickness(2, 0, 2, 0));
             _modeCliBtn.Height = 22;
             _modeCliBtn.Margin = new Thickness(2, 0, 0, 0);
+            SetTip(_modeCliBtn, Loc.T(
+                "Отправляет сообщение в очередь через встроенный codex.exe без показа окна (работает не со всеми открытыми чатами Desktop)",
+                "Queues the message via bundled codex.exe without showing the window (some Desktop-owned threads may stay paused)"));
             _modeCliBtn.Click += delegate { _config.SendMethod = "cli"; _config.Save(); UpdateToggleHighlights(); };
             modeGrp.Children.Add(_modeUiBtn);
             modeGrp.Children.Add(_modeCliBtn);
@@ -612,6 +688,7 @@ namespace CodexTray
             _sendNowBtn.Background = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x20, 0x02, 0x84, 0xC7) : Color.FromArgb(0x28, 0x38, 0xBD, 0xF8));
             _sendNowBtn.BorderBrush = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x55, 0x02, 0x84, 0xC7) : Color.FromArgb(0x58, 0x38, 0xBD, 0xF8));
             _sendNowBtn.Foreground = Theme.FreezeBrush(_isLight ? Color.FromRgb(0x03, 0x69, 0xA1) : Color.FromRgb(0xE0, 0xF2, 0xFE));
+            SetTip(_sendNowBtn, Loc.T("Не ждать сброса и прямо сейчас отправить сообщение во все отмеченные чаты", "Send your message to all checked chats immediately without waiting for reset"));
             _sendNowBtn.Click += delegate { SaveInputs(); if (ContinueNowRequested != null) ContinueNowRequested(); };
             Grid.SetColumn(_sendNowBtn, 2);
             actRow.Children.Add(_sendNowBtn);
@@ -646,11 +723,14 @@ namespace CodexTray
             Border layoutTrack = MakeSegmentTrack();
             UniformGrid layoutGroup = new UniformGrid { Columns = 3, Rows = 1 };
             _btnStacked = MakeSegmentButton(Loc.T("2 стр.", "2 rows"), 11.0, new Thickness(4, 0, 4, 0));
+            SetTip(_btnStacked, Loc.T("Вид плашки: 5ч и 7д лимит в две строки", "Pill layout: 5h and 7d limits stacked in two rows"));
             _btnStacked.Click += delegate { _config.SetLayoutMode(WidgetLayoutMode.Stacked); _config.Save(); UpdateToggleHighlights(); if (LayoutChanged != null) LayoutChanged(); };
             _btnHoriz = MakeSegmentButton(Loc.T("1 стр.", "1 row"), 11.0, new Thickness(4, 0, 4, 0));
             _btnHoriz.Margin = new Thickness(2, 0, 2, 0);
+            SetTip(_btnHoriz, Loc.T("Вид плашки: остаток 5ч и время сброса в одну строку", "Pill layout: 5h remaining and reset time in one row"));
             _btnHoriz.Click += delegate { _config.SetLayoutMode(WidgetLayoutMode.Horizontal); _config.Save(); UpdateToggleHighlights(); if (LayoutChanged != null) LayoutChanged(); };
             _btnCompact = MakeSegmentButton(Loc.T("Комп.", "Mini"), 11.0, new Thickness(4, 0, 4, 0));
+            SetTip(_btnCompact, Loc.T("Компактная плашка: процент 5ч и время сброса", "Compact pill: 5h percent and reset time"));
             _btnCompact.Click += delegate { _config.SetLayoutMode(WidgetLayoutMode.Compact); _config.Save(); UpdateToggleHighlights(); if (LayoutChanged != null) LayoutChanged(); };
             layoutGroup.Children.Add(_btnStacked);
             layoutGroup.Children.Add(_btnHoriz);
@@ -663,11 +743,14 @@ namespace CodexTray
             Border ivTrack = MakeSegmentTrack();
             UniformGrid ivGroup = new UniformGrid { Columns = 3, Rows = 1 };
             _btnIv1 = MakeSegmentButton("1" + sUnit, 11.0, new Thickness(2, 0, 2, 0));
+            SetTip(_btnIv1, Loc.T("Проверять логи Codex каждую секунду", "Check Codex logs every 1 second"));
             _btnIv1.Click += delegate { _config.IntervalMs = 1000; _config.Save(); UpdateToggleHighlights(); };
             _btnIv2 = MakeSegmentButton("2" + sUnit, 11.0, new Thickness(2, 0, 2, 0));
             _btnIv2.Margin = new Thickness(2, 0, 2, 0);
+            SetTip(_btnIv2, Loc.T("Проверять логи Codex каждые 2 секунды (рекомендуется)", "Check Codex logs every 2 seconds (recommended)"));
             _btnIv2.Click += delegate { _config.IntervalMs = 2000; _config.Save(); UpdateToggleHighlights(); };
             _btnIv5 = MakeSegmentButton("5" + sUnit, 11.0, new Thickness(2, 0, 2, 0));
+            SetTip(_btnIv5, Loc.T("Проверять логи Codex каждые 5 секунд (минимум нагрузки)", "Check Codex logs every 5 seconds (lowest overhead)"));
             _btnIv5.Click += delegate { _config.IntervalMs = 5000; _config.Save(); UpdateToggleHighlights(); };
             ivGroup.Children.Add(_btnIv1);
             ivGroup.Children.Add(_btnIv2);
@@ -686,6 +769,7 @@ namespace CodexTray
             r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.76, GridUnitType.Star) });
 
             _btnStyle = MakeActionButton(Loc.T("🎨  Фон", "🎨  Style"), false);
+            SetTip(_btnStyle, Loc.T("Настроить фон, цвет, прозрачность и тонкую рамку плашки", "Customize pill background, color, opacity and border"));
             _btnStyle.Click += delegate { if (ColorDialogRequested != null) ColorDialogRequested(); };
             Grid.SetColumn(_btnStyle, 0);
             r2.Children.Add(_btnStyle);
@@ -697,11 +781,13 @@ namespace CodexTray
             autoSp.Children.Add(_autostartDot);
             autoSp.Children.Add(_autostartLabel);
             _btnAutostart.Content = autoSp;
+            SetTip(_btnAutostart, Loc.T("Включить или выключить автозапуск CodexTray вместе с Windows", "Toggle launching CodexTray automatically with Windows"));
             _btnAutostart.Click += delegate { Interop.SetAutostart(!Interop.IsAutostartEnabled()); UpdateToggleHighlights(); if (SettingsChanged != null) SettingsChanged(); };
             Grid.SetColumn(_btnAutostart, 2);
             r2.Children.Add(_btnAutostart);
 
             _btnExit = MakeActionButton(Loc.T("Выход", "Exit"), true);
+            SetTip(_btnExit, Loc.T("Закрыть виджет CodexTray", "Close CodexTray widget"));
             _btnExit.Click += delegate { if (ExitRequested != null) ExitRequested(); };
             Grid.SetColumn(_btnExit, 4);
             r2.Children.Add(_btnExit);
@@ -1149,6 +1235,7 @@ namespace CodexTray
                 Grid.SetColumn(textSp, 2); g.Children.Add(textSp);
 
                 Border openBtn = new Border { CornerRadius = new CornerRadius(4), Background = Theme.FreezeBrush(Color.FromArgb(0x01, 0x00, 0x00, 0x00)), Padding = new Thickness(5, 2, 5, 2), Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center, Child = new TextBlock { Text = "↗", FontFamily = Theme.UiFont, FontSize = 10, Foreground = Theme.FreezeBrush(_palette.MutedText) } };
+                SetTip(openBtn, Loc.T("Открыть этот чат в Codex Desktop", "Open this chat in Codex Desktop"));
                 openBtn.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; CodexMonitor.OpenThreadDeepLink(tid); };
                 Grid.SetColumn(openBtn, 3); g.Children.Add(openBtn);
 

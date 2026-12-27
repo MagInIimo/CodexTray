@@ -250,9 +250,9 @@ namespace CodexTray
             _popup.ColorDialogRequested += ShowColorDialog;
             _popup.ExitRequested += Shutdown;
 
-            _popup.KeyDown += delegate(object s, System.Windows.Input.KeyEventArgs e)
+            _popup.PreviewKeyDown += delegate(object s, System.Windows.Input.KeyEventArgs e)
             {
-                if (e.Key == System.Windows.Input.Key.Escape) ClosePopup();
+                if (e.Key == System.Windows.Input.Key.Escape) { e.Handled = true; ClosePopup(); }
             };
             _popup.Activated += delegate
             {
@@ -411,8 +411,10 @@ namespace CodexTray
                 SentRecord prev;
                 if (_config.SentHistory != null && _config.SentHistory.TryGetValue(ti.Id, out prev))
                 {
-                    bool same = (!string.IsNullOrEmpty(ti.LastCompleteTs) && prev.CompleteTs == ti.LastCompleteTs) ||
-                                (string.IsNullOrEmpty(ti.LastCompleteTs) && prev.ResetEpoch == eff.Value);
+                    bool sameWindow = Math.Abs(prev.ResetEpoch - eff.Value) <= 600;
+                    bool same = sameWindow && (
+                        (!string.IsNullOrEmpty(ti.LastCompleteTs) && prev.CompleteTs == ti.LastCompleteTs) ||
+                        string.IsNullOrEmpty(ti.LastCompleteTs));
                     if (same) continue;
                 }
                 ready.Add(ti);
@@ -420,7 +422,7 @@ namespace CodexTray
 
             if (ready.Count > 0)
             {
-                TriggerBatchSend(ready, Loc.T("сброс 5ч лимита", "5h limit reset"), snap.EffectiveResetEpoch);
+                TriggerBatchSend(ready, Loc.T("сброс 5ч лимита", "5h limit reset"), true, snap);
             }
         }
 
@@ -439,10 +441,10 @@ namespace CodexTray
                 _popup.SetLogLine(Loc.T("Отметь галочкой хотя бы один чат", "Select at least one chat first"));
                 return;
             }
-            TriggerBatchSend(targets, Loc.T("ручной запуск", "manual trigger"), null);
+            TriggerBatchSend(targets, Loc.T("ручной запуск", "manual trigger"), false, _lastSnapshot);
         }
 
-        private void TriggerBatchSend(List<ThreadInfo> targets, string reason, long? resetEpoch)
+        private void TriggerBatchSend(List<ThreadInfo> targets, string reason, bool recordHistory, CodexSnapshot snapForEpochs)
         {
             if (_sending || targets.Count == 0) return;
             _sending = true;
@@ -521,17 +523,21 @@ namespace CodexTray
                     }
                     string doneId = ti.Id;
                     string doneTitle = ti.Title;
-                    long doneReset = resetEpoch.HasValue ? resetEpoch.Value : CodexMonitor.NowEpoch();
-                    string doneComplete = completeTs;
-                    _widget.Dispatcher.BeginInvoke(new Action(delegate
+                    if (recordHistory)
                     {
-                        SentRecord rec = new SentRecord();
-                        rec.ResetEpoch = doneReset;
-                        rec.CompleteTs = doneComplete;
-                        if (_config.SentHistory == null) _config.SentHistory = new Dictionary<string, SentRecord>();
-                        _config.SentHistory[doneId] = rec;
-                        _config.Save();
-                    }));
+                        long? tiEff = CodexMonitor.ComputeEffectiveReset(ti, snapForEpochs);
+                        long doneReset = tiEff.HasValue ? tiEff.Value : CodexMonitor.NowEpoch();
+                        string doneComplete = completeTs;
+                        _widget.Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            SentRecord rec = new SentRecord();
+                            rec.ResetEpoch = doneReset;
+                            rec.CompleteTs = doneComplete;
+                            if (_config.SentHistory == null) _config.SentHistory = new Dictionary<string, SentRecord>();
+                            _config.SentHistory[doneId] = rec;
+                            _config.Save();
+                        }));
+                    }
 
                     SetLog(Loc.T("✔ Отправлено и подтверждено: ", "✔ Sent & confirmed: ") + Short(doneTitle));
                     Thread.Sleep(500);
@@ -642,6 +648,8 @@ namespace CodexTray
             if (pHwnd != IntPtr.Zero) Interop.SetForegroundWindow(pHwnd);
             _popup.Activate();
             _popupOpenedUtc = DateTime.UtcNow;
+            // Clear buffered Escape press bit before polling in CheckPopupDismiss
+            Interop.GetAsyncKeyState(Interop.VK_ESCAPE);
             _wasLeftDown = true;
             _wasRightDown = (Interop.GetAsyncKeyState(Interop.VK_RBUTTON) & 0x8000) != 0;
             _wasMidDown = (Interop.GetAsyncKeyState(Interop.VK_MBUTTON) & 0x8000) != 0;
