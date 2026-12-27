@@ -268,27 +268,12 @@ namespace CodexTray
                 snap.PlanType = freshPlan;
                 snap.WeeklyBlocked = freshUsed7.HasValue && freshUsed7.Value >= 99.9 &&
                                      (!freshReset7.HasValue || freshReset7.Value > now);
-
-                // Push history point when value changes or every 30s (clean sparkline even when idle!)
-                if ((DateTime.UtcNow - _lastHistoryPushUtc).TotalSeconds >= 20.0 ||
-                    Math.Abs(snap.Used5hPct - _lastRecordedUsed) >= 0.5 ||
-                    _remHistory.Count == 0)
-                {
-                    _lastHistoryPushUtc = DateTime.UtcNow;
-                    _lastRecordedUsed = snap.Used5hPct;
-                    _remHistory.Add((float)snap.Remaining5hPct);
-                    _usedHistory.Add((float)snap.Used5hPct);
-                    while (_remHistory.Count > _historyCap) _remHistory.RemoveAt(0);
-                    while (_usedHistory.Count > _historyCap) _usedHistory.RemoveAt(0);
-                }
             }
-
-            snap.Remaining5hHistory = _remHistory.ToArray();
-            snap.Used5hHistory = _usedHistory.ToArray();
 
             List<string> selSnap = cfg.SelectedThreadIds != null ? new List<string>(cfg.SelectedThreadIds) : new List<string>();
             HashSet<string> selected = new HashSet<string>(selSnap);
             long? selLimitReset = null;
+            bool freshLimit5hHit = false;
 
             for (int i = 0; i < snap.Threads.Count; i++)
             {
@@ -311,6 +296,14 @@ namespace CodexTray
                 else if (!string.IsNullOrEmpty(ti.LastAbortedTs)) ti.State = ThreadStateKind.Aborted;
                 else ti.State = ThreadStateKind.Idle;
 
+                // Codex sometimes stops at 99% used_percent and emits usage_limit_exceeded without a final 100% rate_limits event.
+                if (ti.State == ThreadStateKind.Limit5h && compUtc.HasValue &&
+                    (!freshestRlTs.HasValue || compUtc.Value >= freshestRlTs.Value.AddSeconds(-2)) &&
+                    snap.Reset5hEpoch.HasValue && now < snap.Reset5hEpoch.Value)
+                {
+                    freshLimit5hHit = true;
+                }
+
                 if (selected.Contains(ti.Id))
                 {
                     if (ti.State == ThreadStateKind.Working) snap.AnySelectedWorking = true;
@@ -322,6 +315,28 @@ namespace CodexTray
                     }
                 }
             }
+
+            if (freshLimit5hHit && snap.HasRateLimits && snap.Used5hPct < 100.0)
+                snap.Used5hPct = 100.0;
+
+            if (snap.HasRateLimits)
+            {
+                // Push history point after final 0% snapping so chart & pill match Codex Desktop exactly
+                if ((DateTime.UtcNow - _lastHistoryPushUtc).TotalSeconds >= 20.0 ||
+                    Math.Abs(snap.Used5hPct - _lastRecordedUsed) >= 0.5 ||
+                    _remHistory.Count == 0)
+                {
+                    _lastHistoryPushUtc = DateTime.UtcNow;
+                    _lastRecordedUsed = snap.Used5hPct;
+                    _remHistory.Add((float)snap.Remaining5hPct);
+                    _usedHistory.Add((float)snap.Used5hPct);
+                    while (_remHistory.Count > _historyCap) _remHistory.RemoveAt(0);
+                    while (_usedHistory.Count > _historyCap) _usedHistory.RemoveAt(0);
+                }
+            }
+
+            snap.Remaining5hHistory = _remHistory.ToArray();
+            snap.Used5hHistory = _usedHistory.ToArray();
 
             snap.EffectiveResetEpoch = selLimitReset.HasValue ? selLimitReset : snap.Reset5hEpoch;
             return snap;
