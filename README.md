@@ -6,6 +6,10 @@
 
 Lightweight native **5-hour / weekly rate-limit monitor & auto-continue widget** for **OpenAI Codex Desktop** on **Windows 10 / 11**, styled to match Fluent Design.
 
+<p align="center">
+  <img src="docs/demo.gif" alt="CodexTray demo" width="480" />
+</p>
+
 ![CodexTray pill (single row)](docs/widget_horizontal.png)
 
 ![CodexTray pill (two rows)](docs/widget_stacked.png)
@@ -106,6 +110,11 @@ TTcnfCQeyjVe27YAEVwDWAVAtaYjSAssbw
 
 *(Also accessible inside the app: LMB → **♥** button in the panel header.)*
 
+## Related projects
+
+- **[TempTray](https://github.com/MagInIimo/TempTray)** — lightweight native CPU & GPU temperature monitor widget for the Windows 10/11 taskbar (Intel, AMD, NVIDIA, Intel Arc).
+
 ## License
 
-[MIT License](LICENSE) © 2026 MagInIimo
+- Source code: [MIT License](LICENSE) © 2026 MagInIimo.
+- Security & code signing policy: [`CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md).

@@ -6,6 +6,10 @@
 
 Лёгкий нативный виджет **мониторинга лимитов и автопродолжения** для **OpenAI Codex Desktop** на **Windows 10 / 11** в стиле Fluent Design.
 
+<p align="center">
+  <img src="docs/demo.gif" alt="CodexTray демо" width="480" />
+</p>
+
 ![Виджет CodexTray (1 строка)](docs/widget_horizontal.png)
 
 ![Виджет CodexTray (2 строки)](docs/widget_stacked.png)
@@ -106,6 +110,11 @@ TTcnfCQeyjVe27YAEVwDWAVAtaYjSAssbw
 
 *(Также доступно прямо в приложении: ЛКМ → кнопка **♥** в заголовке.)*
 
+## Другие мои виджеты
+
+- **[TempTray](https://github.com/MagInIimo/TempTray)** — лёгкий нативный виджет температуры CPU и GPU для панели задач Windows 10/11 (Intel, AMD, NVIDIA, Intel Arc).
+
 ## Лицензия
 
-[MIT License](LICENSE) © 2026 MagInIimo
+- Код: [MIT License](LICENSE) © 2026 MagInIimo.
+- Политика безопасности и подписи кода: [`CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md).

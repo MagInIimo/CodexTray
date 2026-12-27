@@ -41,6 +41,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
 </details>
 
+## Proyectos relacionados
+
+- **[TempTray](https://github.com/MagInIimo/TempTray)** — widget nativo de temperatura CPU y GPU para la barra de tareas de Windows 10/11.
+
 ## Licencia
 
 [MIT License](LICENSE) © 2026 MagInIimo
