@@ -707,17 +707,34 @@ namespace CodexTray
 
         public static bool SendViaUi(ThreadInfo ti, AppConfig cfg, string message, Action<string> log)
         {
+            bool wasAlreadyOpen = Interop.FindCodexDesktopWindow() != IntPtr.Zero;
             if (!OpenThreadDeepLink(ti.Id))
             {
                 if (log != null) log(Loc.T("codex:// не открылся", "codex:// failed"));
             }
-            Thread.Sleep(1600);
-            IntPtr hwnd = Interop.FindCodexDesktopWindow();
+
+            // If Codex was closed, wait up to 25s for cold startup; if open, wait 1.6s for thread switch.
+            IntPtr hwnd = IntPtr.Zero;
+            long waitDeadline = NowEpoch() + (wasAlreadyOpen ? 8 : 25);
+            if (!wasAlreadyOpen && log != null)
+                log(Loc.T("Codex закрыт — запускаю и жду окно…", "Codex closed — launching & waiting…"));
+
+            while (NowEpoch() < waitDeadline)
+            {
+                Thread.Sleep(wasAlreadyOpen ? 500 : 800);
+                hwnd = Interop.FindCodexDesktopWindow();
+                if (hwnd != IntPtr.Zero) break;
+            }
+
             if (hwnd == IntPtr.Zero)
             {
-                if (log != null) log(Loc.T("Окно Codex не найдено", "Codex window not found"));
+                if (log != null) log(Loc.T("Окно Codex не открылось за 25с", "Codex window did not open in 25s"));
                 return false;
             }
+
+            // Extra settle delay so Chromium finishes rendering the selected thread before clicking composer
+            Thread.Sleep(wasAlreadyOpen ? 1200 : 3800);
+
             if (!Interop.FocusWindow(hwnd))
             {
                 if (log != null) log(Loc.T("Нет фокуса на Codex — отмена", "Failed to focus Codex — cancelled"));
@@ -725,6 +742,11 @@ namespace CodexTray
             }
             Interop.RECT r;
             Interop.GetWindowRect(hwnd, out r);
+            if (r.Width < 300 || r.Height < 300)
+            {
+                if (log != null) log(Loc.T("Неверный размер окна Codex — отмена", "Invalid Codex window size — cancelled"));
+                return false;
+            }
             int x = Math.Max(r.Left + 50, Math.Min(r.Right - 20, r.Right - cfg.OffsetFromRight));
             int y = Math.Max(r.Top + 50, Math.Min(r.Bottom - 15, r.Bottom - cfg.OffsetFromBottom));
             Interop.ClickScreen(x, y);

@@ -373,7 +373,12 @@ namespace CodexTray
             Color bd = _palette.PillBorder;
             bool showBorder = _config.PillShowBorder;
 
-            if (style == "transparent")
+            if (style == "subtle")
+            {
+                bg = _isLight ? Color.FromArgb(0x88, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF);
+                bd = _isLight ? Color.FromArgb(0x20, 0x00, 0x00, 0x00) : Color.FromArgb(0x1E, 0xFF, 0xFF, 0xFF);
+            }
+            else if (style == "transparent")
             {
                 bg = Colors.Transparent;
                 bd = Colors.Transparent;
@@ -412,10 +417,11 @@ namespace CodexTray
             }
             else if (alert)
             {
+                // Subtle clean tinted border instead of a loud solid orange outline
                 bd = _snapshot.WeeklyBlocked
-                    ? _palette.PillCriticalBorder
-                    : Color.FromArgb(0xB8, 0xF5, 0x9E, 0x0B);
-                showBorder = true;
+                    ? Color.FromArgb(0x70, 0xF8, 0x71, 0x71)
+                    : Color.FromArgb(0x55, 0xF5, 0x9E, 0x0B);
+                showBorder = (style != "transparent");
             }
 
             _pillBorder.Background = Theme.FreezeBrush(bg);

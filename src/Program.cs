@@ -207,6 +207,8 @@ namespace CodexTray
         private int _lastW = int.MinValue;
         private int _lastH = int.MinValue;
         private DateTime _lastPollUtc = DateTime.MinValue;
+        private readonly Dictionary<string, long> _retryAfterEpoch = new Dictionary<string, long>();
+        private readonly Dictionary<string, int> _retryCount = new Dictionary<string, int>();
 
         public CodexTrayApp()
         {
@@ -384,6 +386,11 @@ namespace CodexTray
                 long? eff = CodexMonitor.ComputeEffectiveReset(ti, snap);
                 if (!eff.HasValue || now < eff.Value + _config.BufferSec) continue;
 
+                long retryAfter;
+                if (_retryAfterEpoch.TryGetValue(ti.Id, out retryAfter) && now < retryAfter) continue;
+                int attempts;
+                if (_retryCount.TryGetValue(ti.Id, out attempts) && attempts >= 3) continue;
+
                 SentRecord prev;
                 if (_config.SentHistory != null && _config.SentHistory.TryGetValue(ti.Id, out prev))
                 {
@@ -442,9 +449,18 @@ namespace CodexTray
 
                     if (!ok)
                     {
-                        SetLog(Loc.T("✖ Не отправлено: ", "✖ Failed: ") + Short(ti.Title));
+                        int n = 0;
+                        _retryCount.TryGetValue(ti.Id, out n);
+                        n++;
+                        _retryCount[ti.Id] = n;
+                        _retryAfterEpoch[ti.Id] = CodexMonitor.NowEpoch() + 60;
+                        SetLog(n >= 3
+                            ? (Loc.T("✖ Остановлено после 3 попыток: ", "✖ Stopped after 3 retries: ") + Short(ti.Title))
+                            : (Loc.T(string.Format("✖ Ошибка ({0}/3), повтор через 60с: ", n), string.Format("✖ Failed ({0}/3), retry in 60s: ", n)) + Short(ti.Title)));
                         continue;
                     }
+                    _retryCount.Remove(ti.Id);
+                    _retryAfterEpoch.Remove(ti.Id);
 
                     bool confirmed = false;
                     long deadline = CodexMonitor.NowEpoch() + 18;

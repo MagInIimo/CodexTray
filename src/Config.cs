@@ -51,7 +51,7 @@ namespace CodexTray
         public AppConfig()
         {
             Layout = "horizontal";
-            DockSide = "left";
+            DockSide = "tray";
             IntervalMs = 2000;
             GapPx = 6;
             HideInFullscreen = true;
