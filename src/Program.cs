@@ -456,6 +456,7 @@ namespace CodexTray
                     ThreadInfo ti = targets[i];
                     ThreadInfo before = _monitor.RefreshSingleThread(ti);
                     string prevStarted = before.LastStartedTs;
+                    string prevUserMsg = before.LastUserMsgTs;
                     string completeTs = before.LastCompleteTs;
 
                     bool ok = method == "cli"
@@ -474,22 +475,38 @@ namespace CodexTray
                             : (Loc.T(string.Format("✖ Ошибка ({0}/3), повтор через 60с: ", n), string.Format("✖ Failed ({0}/3), retry in 60s: ", n)) + Short(ti.Title)));
                         continue;
                     }
-                    _retryCount.Remove(ti.Id);
-                    _retryAfterEpoch.Remove(ti.Id);
 
+                    // Strictly verify whether Codex actually received the message (user_message OR task_started)
                     bool confirmed = false;
                     long deadline = CodexMonitor.NowEpoch() + 18;
                     while (CodexMonitor.NowEpoch() < deadline)
                     {
-                        Thread.Sleep(1500);
+                        Thread.Sleep(1200);
                         ThreadInfo after = _monitor.RefreshSingleThread(ti);
-                        if (!string.IsNullOrEmpty(after.LastStartedTs) && after.LastStartedTs != prevStarted)
+                        bool gotStarted = !string.IsNullOrEmpty(after.LastStartedTs) && after.LastStartedTs != prevStarted;
+                        bool gotUserMsg = !string.IsNullOrEmpty(after.LastUserMsgTs) && after.LastUserMsgTs != prevUserMsg;
+                        if (gotStarted || gotUserMsg)
                         {
                             confirmed = true;
                             break;
                         }
                     }
 
+                    if (!confirmed)
+                    {
+                        int n = 0;
+                        _retryCount.TryGetValue(ti.Id, out n);
+                        n++;
+                        _retryCount[ti.Id] = n;
+                        _retryAfterEpoch[ti.Id] = CodexMonitor.NowEpoch() + 60;
+                        SetLog(n >= 2
+                            ? (Loc.T("✖ Не подтверждено (2 попытки): ", "✖ Not confirmed (2 tries): ") + Short(ti.Title))
+                            : (Loc.T("⚠ Не подтверждено, повтор через 60с: ", "⚠ Not confirmed, retrying in 60s: ") + Short(ti.Title)));
+                        continue;
+                    }
+
+                    _retryCount.Remove(ti.Id);
+                    _retryAfterEpoch.Remove(ti.Id);
                     SentRecord rec = new SentRecord();
                     rec.ResetEpoch = resetEpoch.HasValue ? resetEpoch.Value : CodexMonitor.NowEpoch();
                     rec.CompleteTs = completeTs;
@@ -497,10 +514,8 @@ namespace CodexTray
                     _config.SentHistory[ti.Id] = rec;
                     _config.Save();
 
-                    SetLog(confirmed
-                        ? (Loc.T("✔ Codex начал работу: ", "✔ Codex started: ") + Short(ti.Title))
-                        : (Loc.T("⚠ Отправлено, старт не подтверждён: ", "⚠ Sent, start not confirmed: ") + Short(ti.Title)));
-                    Thread.Sleep(700);
+                    SetLog(Loc.T("✔ Отправлено и подтверждено: ", "✔ Sent & confirmed: ") + Short(ti.Title));
+                    Thread.Sleep(500);
                 }
 
                 _widget.Dispatcher.BeginInvoke(new Action(delegate

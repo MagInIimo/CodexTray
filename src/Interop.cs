@@ -59,6 +59,7 @@ namespace CodexTray
         public const int VK_ESCAPE = 0x1B;
         public const int VK_V = 0x56;
 
+        public const int SW_MINIMIZE = 6;
         public const int SW_RESTORE = 9;
         private const uint CF_UNICODETEXT = 13;
         private const uint GMEM_MOVEABLE = 0x0002;

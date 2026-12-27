@@ -36,6 +36,7 @@ namespace CodexTray
         public string LastStartedTs { get; set; }
         public string LastCompleteTs { get; set; }
         public string LastAbortedTs { get; set; }
+        public string LastUserMsgTs { get; set; }
         public string ErrorMessage { get; set; }
     }
 
@@ -97,6 +98,7 @@ namespace CodexTray
             public string LastCompleteErrMsg;
             public string LastCompleteErrCode;
             public string LastAbortedTs;
+            public string LastUserMsgTs;
             public double? Used5h;
             public long? Reset5h;
             public double? Used7d;
@@ -236,6 +238,7 @@ namespace CodexTray
                 ti.LastStartedTs = entry.LastStartedTs;
                 ti.LastCompleteTs = entry.LastCompleteTs;
                 ti.LastAbortedTs = entry.LastAbortedTs;
+                ti.LastUserMsgTs = entry.LastUserMsgTs;
                 ti.ErrorMessage = entry.LastCompleteErrMsg;
 
                 snap.Threads.Add(ti);
@@ -341,6 +344,7 @@ namespace CodexTray
             copy.LastStartedTs = entry.LastStartedTs;
             copy.LastCompleteTs = entry.LastCompleteTs;
             copy.LastAbortedTs = entry.LastAbortedTs;
+            copy.LastUserMsgTs = entry.LastUserMsgTs;
             copy.InProgress = startedDt.HasValue && (!endedDt.HasValue || startedDt.Value > endedDt.Value);
             return copy;
         }
@@ -455,6 +459,7 @@ namespace CodexTray
         private static readonly byte[] K_STARTED = Encoding.ASCII.GetBytes("\"task_started\"");
         private static readonly byte[] K_COMPLETE = Encoding.ASCII.GetBytes("\"task_complete\"");
         private static readonly byte[] K_ABORTED = Encoding.ASCII.GetBytes("\"turn_aborted\"");
+        private static readonly byte[] K_USERMSG = Encoding.ASCII.GetBytes("\"user_message\"");
         private static readonly byte[] K_RATELIM = Encoding.ASCII.GetBytes("\"rate_limits\"");
 
         private RolloutCacheEntry UpdateRolloutCache(string path, bool forceCheck)
@@ -513,6 +518,7 @@ namespace CodexTray
                                             (ContainsBytes(buf, segStart, segLen, K_STARTED) ||
                                              ContainsBytes(buf, segStart, segLen, K_COMPLETE) ||
                                              ContainsBytes(buf, segStart, segLen, K_ABORTED) ||
+                                             ContainsBytes(buf, segStart, segLen, K_USERMSG) ||
                                              ContainsBytes(buf, segStart, segLen, K_RATELIM)))
                                         {
                                             ProcessEventLine(Encoding.UTF8.GetString(buf, segStart, segLen), entry);
@@ -527,6 +533,7 @@ namespace CodexTray
                                             (ContainsBytes(lb, 0, lLen, K_STARTED) ||
                                              ContainsBytes(lb, 0, lLen, K_COMPLETE) ||
                                              ContainsBytes(lb, 0, lLen, K_ABORTED) ||
+                                             ContainsBytes(lb, 0, lLen, K_USERMSG) ||
                                              ContainsBytes(lb, 0, lLen, K_RATELIM)))
                                         {
                                             ProcessEventLine(Encoding.UTF8.GetString(lb, 0, lLen), entry);
@@ -634,6 +641,10 @@ namespace CodexTray
                     {
                         entry.LastAbortedTs = ts;
                     }
+                    else if (pt == "user_message")
+                    {
+                        entry.LastUserMsgTs = ts;
+                    }
                 }
             }
             catch { }
@@ -715,56 +726,78 @@ namespace CodexTray
 
         public static bool SendViaUi(ThreadInfo ti, AppConfig cfg, string message, Action<string> log)
         {
-            bool wasAlreadyOpen = Interop.FindCodexDesktopWindow() != IntPtr.Zero;
-            if (!OpenThreadDeepLink(ti.Id))
-            {
-                if (log != null) log(Loc.T("codex:// не открылся", "codex:// failed"));
-            }
+            IntPtr prevFg = Interop.GetForegroundWindow();
+            Interop.POINT oldCursor;
+            bool hasCursor = Interop.GetCursorPos(out oldCursor);
 
-            // If Codex was closed, wait up to 25s for cold startup; if open, wait 1.6s for thread switch.
+            IntPtr existingHwnd = Interop.FindCodexDesktopWindow();
+            bool wasClosed = (existingHwnd == IntPtr.Zero);
+            bool wasMinimized = (!wasClosed && Interop.IsIconic(existingHwnd));
             IntPtr hwnd = IntPtr.Zero;
-            long waitDeadline = NowEpoch() + (wasAlreadyOpen ? 8 : 25);
-            if (!wasAlreadyOpen && log != null)
-                log(Loc.T("Codex закрыт — запускаю и жду окно…", "Codex closed — launching & waiting…"));
 
-            while (NowEpoch() < waitDeadline)
+            try
             {
-                Thread.Sleep(wasAlreadyOpen ? 500 : 800);
-                hwnd = Interop.FindCodexDesktopWindow();
-                if (hwnd != IntPtr.Zero) break;
-            }
+                if (!OpenThreadDeepLink(ti.Id))
+                {
+                    if (log != null) log(Loc.T("codex:// не открылся", "codex:// failed"));
+                }
 
-            if (hwnd == IntPtr.Zero)
-            {
-                if (log != null) log(Loc.T("Окно Codex не открылось за 25с", "Codex window did not open in 25s"));
-                return false;
-            }
+                long waitDeadline = NowEpoch() + (wasClosed ? 25 : 8);
+                if (wasClosed && log != null)
+                    log(Loc.T("Codex закрыт — тихо запускаю…", "Codex closed — launching quietly…"));
 
-            // Extra settle delay so Chromium finishes rendering the selected thread before clicking composer
-            Thread.Sleep(wasAlreadyOpen ? 1200 : 3800);
+                while (NowEpoch() < waitDeadline)
+                {
+                    Thread.Sleep(wasClosed ? 800 : 450);
+                    hwnd = Interop.FindCodexDesktopWindow();
+                    if (hwnd != IntPtr.Zero) break;
+                }
 
-            if (!Interop.FocusWindow(hwnd))
-            {
-                if (log != null) log(Loc.T("Нет фокуса на Codex — отмена", "Failed to focus Codex — cancelled"));
-                return false;
+                if (hwnd == IntPtr.Zero)
+                {
+                    if (log != null) log(Loc.T("Окно Codex не открылось за 25с", "Codex window did not open in 25s"));
+                    return false;
+                }
+
+                // Short settle so Chromium renders the target thread before pasting
+                Thread.Sleep(wasClosed ? 3600 : (wasMinimized ? 900 : 1100));
+
+                if (!Interop.FocusWindow(hwnd))
+                {
+                    if (log != null) log(Loc.T("Нет фокуса на Codex — отмена", "Failed to focus Codex — cancelled"));
+                    return false;
+                }
+                Interop.RECT r;
+                Interop.GetWindowRect(hwnd, out r);
+                if (r.Width < 300 || r.Height < 300)
+                {
+                    if (log != null) log(Loc.T("Неверный размер окна Codex — отмена", "Invalid Codex window size — cancelled"));
+                    return false;
+                }
+                int x = Math.Max(r.Left + 50, Math.Min(r.Right - 20, r.Right - cfg.OffsetFromRight));
+                int y = Math.Max(r.Top + 50, Math.Min(r.Bottom - 15, r.Bottom - cfg.OffsetFromBottom));
+                Interop.ClickScreen(x, y);
+                Thread.Sleep(250);
+                if (Interop.GetForegroundWindow() != hwnd)
+                {
+                    if (log != null) log(Loc.T("Фокус ушёл с Codex — отмена", "Focus lost — cancelled"));
+                    return false;
+                }
+                bool sent = Interop.SendPasteAndEnter(message, hwnd);
+                // Brief flush so Chromium submits the message before we minimize Codex back
+                if (sent) Thread.Sleep(350);
+                return sent;
             }
-            Interop.RECT r;
-            Interop.GetWindowRect(hwnd, out r);
-            if (r.Width < 300 || r.Height < 300)
+            finally
             {
-                if (log != null) log(Loc.T("Неверный размер окна Codex — отмена", "Invalid Codex window size — cancelled"));
-                return false;
+                // Always restore user cursor, minimize Codex back if it was minimized/closed, and restore active window
+                if (hasCursor)
+                    Interop.SetCursorPos(oldCursor.X, oldCursor.Y);
+                if (hwnd != IntPtr.Zero && (wasMinimized || wasClosed))
+                    Interop.ShowWindow(hwnd, Interop.SW_MINIMIZE);
+                if (prevFg != IntPtr.Zero && prevFg != hwnd && Interop.IsWindow(prevFg))
+                    Interop.SetForegroundWindow(prevFg);
             }
-            int x = Math.Max(r.Left + 50, Math.Min(r.Right - 20, r.Right - cfg.OffsetFromRight));
-            int y = Math.Max(r.Top + 50, Math.Min(r.Bottom - 15, r.Bottom - cfg.OffsetFromBottom));
-            Interop.ClickScreen(x, y);
-            Thread.Sleep(350);
-            if (Interop.GetForegroundWindow() != hwnd)
-            {
-                if (log != null) log(Loc.T("Фокус ушёл с Codex — отмена", "Focus lost — cancelled"));
-                return false;
-            }
-            return Interop.SendPasteAndEnter(message, hwnd);
         }
 
         public static bool SendViaCli(string codexExe, ThreadInfo ti, string message, Action<string> log)
