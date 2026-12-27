@@ -71,8 +71,8 @@ namespace CodexTray
                 p.PillHoverBg = Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF);
                 p.PillActiveBg = Color.FromArgb(0x34, 0xFF, 0xFF, 0xFF);
                 p.PillBorder = Color.FromArgb(0x20, 0xFF, 0xFF, 0xFF);
-                p.PillHoverBorder = Color.FromArgb(0x55, 0xA7, 0x8B, 0xFA);
-                p.PillCriticalBorder = Color.FromArgb(0xC8, 0xF8, 0x71, 0x71);
+                p.PillHoverBorder = Color.FromArgb(0x36, 0xFF, 0xFF, 0xFF);
+                p.PillCriticalBorder = Color.FromArgb(0xB8, 0xEF, 0x44, 0x44);
                 p.LabelText = Color.FromRgb(0x9C, 0xA3, 0xB4);
                 p.ValueText = Color.FromRgb(0xF5, 0xF6, 0xFA);
                 p.MutedText = Color.FromRgb(0x88, 0x90, 0xA4);
@@ -112,7 +112,7 @@ namespace CodexTray
         public static Color GetQuotaColor(double remainingPct, bool isLight)
         {
             if (remainingPct <= 10.0)
-                return isLight ? Color.FromRgb(0xDC, 0x26, 0x26) : Color.FromRgb(0xF8, 0x71, 0x71);
+                return isLight ? Color.FromRgb(0xDC, 0x26, 0x26) : Color.FromRgb(0xEF, 0x44, 0x44);
             if (remainingPct <= 28.0)
                 return isLight ? Color.FromRgb(0xEA, 0x58, 0x0C) : Color.FromRgb(0xFB, 0x92, 0x3C);
             if (remainingPct <= 50.0)
@@ -123,7 +123,7 @@ namespace CodexTray
         public static Color GetWeeklyColor(double remainingPct, bool isLight)
         {
             if (remainingPct <= 5.0)
-                return isLight ? Color.FromRgb(0xDC, 0x26, 0x26) : Color.FromRgb(0xF8, 0x71, 0x71);
+                return isLight ? Color.FromRgb(0xDC, 0x26, 0x26) : Color.FromRgb(0xEF, 0x44, 0x44);
             if (remainingPct <= 25.0)
                 return isLight ? Color.FromRgb(0xD9, 0x77, 0x06) : Color.FromRgb(0xFB, 0xBF, 0x24);
             return isLight ? Color.FromRgb(0x02, 0x84, 0xC7) : Color.FromRgb(0x38, 0xBD, 0xF8);

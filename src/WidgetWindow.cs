@@ -739,19 +739,39 @@ namespace CodexTray
             if (key == _lastTipKey) return;
             _lastTipKey = key;
 
-            if (!_snapshot.HasRateLimits)
+            string text = !_snapshot.HasRateLimits
+                ? Loc.T("CodexTray — нет данных о лимитах", "CodexTray — no limit data yet")
+                : Loc.T(
+                    string.Format("CodexTray\n5ч лимит: осталось {0:0}%\nНедельный: осталось {1:0}%\nСброс в {2}",
+                        _snapshot.Remaining5hPct, _snapshot.RemainingWeeklyPct,
+                        _snapshot.EffectiveResetEpoch.HasValue ? CodexMonitor.EpochToLocal(_snapshot.EffectiveResetEpoch.Value).ToString("HH:mm:ss") : "—"),
+                    string.Format("CodexTray\n5h limit: {0:0}% left\nWeekly: {1:0}% left\nResets at {2}",
+                        _snapshot.Remaining5hPct, _snapshot.RemainingWeeklyPct,
+                        _snapshot.EffectiveResetEpoch.HasValue ? CodexMonitor.EpochToLocal(_snapshot.EffectiveResetEpoch.Value).ToString("HH:mm:ss") : "—"));
+
+            ToolTip tt = new ToolTip
             {
-                ToolTip = Loc.T("CodexTray — нет данных о лимитах", "CodexTray — no limit data yet");
-                return;
-            }
-            string resetStr = _snapshot.EffectiveResetEpoch.HasValue
-                ? CodexMonitor.EpochToLocal(_snapshot.EffectiveResetEpoch.Value).ToString("HH:mm:ss")
-                : "—";
-            ToolTip = Loc.T(
-                string.Format("CodexTray\n5ч лимит: осталось {0:0}%\nНедельный: осталось {1:0}%\nСброс в {2}",
-                    _snapshot.Remaining5hPct, _snapshot.RemainingWeeklyPct, resetStr),
-                string.Format("CodexTray\n5h limit: {0:0}% left\nWeekly: {1:0}% left\nResets at {2}",
-                    _snapshot.Remaining5hPct, _snapshot.RemainingWeeklyPct, resetStr));
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(0),
+                HasDropShadow = false,
+                Content = new Border
+                {
+                    CornerRadius = new CornerRadius(8),
+                    Background = Theme.FreezeBrush(_palette.PopupBg),
+                    BorderBrush = Theme.FreezeBrush(_palette.PopupBorder),
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(10, 7, 10, 7),
+                    Child = new TextBlock
+                    {
+                        Text = text,
+                        FontFamily = Theme.UiFont,
+                        FontSize = 11,
+                        Foreground = Theme.FreezeBrush(_palette.ValueText)
+                    }
+                }
+            };
+            ToolTip = tt;
         }
     }
 }
