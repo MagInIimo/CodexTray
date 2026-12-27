@@ -496,7 +496,7 @@ namespace CodexTray
 
                     bool ok = method == "cli"
                         ? CodexMonitor.SendViaCli(_codexExe, ti, msg, SetLog)
-                        : CodexMonitor.SendViaUi(ti, _config, msg, SetLog);
+                        : CodexMonitor.SendViaUi(ti, _config, msg, SetLog, _monitor, before);
 
                     if (!ok)
                     {

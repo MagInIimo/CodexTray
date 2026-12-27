@@ -597,38 +597,8 @@ namespace CodexTray
                         while (xr < maxX && Math.Abs(Lum(img.GetPixel(xr, yMid)) - bgLum) >= 5.0) xr += 2;
                         if (xr - xl < (int)(180 * scale)) continue;
 
-                        // Check bottom-right corner for Codex's blue Send button (↑) indicating existing text/attachments!
-                        // Working Stop button (■) is white/gray (0 blue px) and empty box is gray (0 blue px).
-                        int bx0 = Math.Max(0, xr - (int)(52 * scale));
-                        int bx1 = Math.Min(w - 1, xr - (int)(3 * scale));
-                        int by0 = Math.Max(0, yBot - (int)(54 * scale));
-                        int by1 = Math.Min(h - 1, yBot - (int)(3 * scale));
-                        int blueCount = 0;
-                        long sumX = 0, sumY = 0;
-                        for (int by = by0; by <= by1; by++)
-                        {
-                            for (int bx = bx0; bx <= bx1; bx++)
-                            {
-                                Color c = img.GetPixel(bx, by);
-                                int mx = Math.Max(c.R, Math.Max(c.G, c.B));
-                                int mn = Math.Min(c.R, Math.Min(c.G, c.B));
-                                if (mx - mn >= 22 && c.B > c.R + 12)
-                                {
-                                    blueCount++;
-                                    sumX += bx;
-                                    sumY += by;
-                                }
-                            }
-                        }
-                        int minBlue = Math.Max(80, (int)(140 * scale * scale));
-                        if (blueCount >= minBlue)
-                        {
-                            hasDraft = true;
-                            sendX = r.Left + (int)(sumX / blueCount);
-                            sendY = r.Top + (int)(sumY / blueCount);
-                        }
-
                         // Target the text row above the bottom toolbar (safe even when attachments sit at top of card)
+                        // Never auto-click the bottom-right corner button because Codex places Voice Chat there when empty!
                         int relY = Math.Max(yTop + (int)(14 * scale), yBot - (int)(62 * scale));
                         int relX = (xl + xr) / 2;
                         inputX = r.Left + relX;
@@ -790,6 +760,16 @@ namespace CodexTray
                 Thread.Sleep(50);
             }
             return false;
+        }
+
+        public static bool SendEnterOnly(IntPtr hwnd)
+        {
+            if (GetForegroundWindow() != hwnd) return false;
+            INPUT[] ret = new INPUT[2];
+            ret[0].type = INPUT_KEYBOARD; ret[0].u.ki.wVk = VK_RETURN;
+            ret[1].type = INPUT_KEYBOARD; ret[1].u.ki.wVk = VK_RETURN; ret[1].u.ki.dwFlags = KEYEVENTF_KEYUP;
+            SendInput(2, ret, Marshal.SizeOf(typeof(INPUT)));
+            return true;
         }
 
         public static bool SendPasteAndEnter(string text, IntPtr hwnd)

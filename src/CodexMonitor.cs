@@ -757,7 +757,7 @@ namespace CodexTray
             catch { return false; }
         }
 
-        public static bool SendViaUi(ThreadInfo ti, AppConfig cfg, string message, Action<string> log)
+        public static bool SendViaUi(ThreadInfo ti, AppConfig cfg, string message, Action<string> log, CodexMonitor monitor, ThreadInfo before)
         {
             IntPtr prevFg = Interop.GetForegroundWindow();
             Interop.POINT oldCursor;
@@ -807,29 +807,43 @@ namespace CodexTray
                     if (log != null) log(Loc.T("Неверный размер окна Codex — отмена", "Invalid Codex window size — cancelled"));
                     return false;
                 }
-                int x, y, sendX, sendY;
-                bool hasDraft;
-                Interop.DetectComposerState(hwnd, out x, out y, out hasDraft, out sendX, out sendY);
-                if (hasDraft)
-                {
-                    if (log != null) log(Loc.T("В поле уже есть черновик — нажимаю Отправить…", "Draft already in box — clicking Send…"));
-                    if (Interop.GetForegroundWindow() != hwnd)
-                    {
-                        if (log != null) log(Loc.T("Фокус ушёл с Codex — отмена", "Focus lost — cancelled"));
-                        return false;
-                    }
-                    Interop.ClickScreen(sendX, sendY);
-                    Thread.Sleep(400);
-                    return true;
-                }
-
+                int x, y;
+                Interop.DetectComposerPoint(hwnd, out x, out y);
                 Interop.ClickScreen(x, y);
-                Thread.Sleep(250);
+                Thread.Sleep(220);
                 if (Interop.GetForegroundWindow() != hwnd)
                 {
                     if (log != null) log(Loc.T("Фокус ушёл с Codex — отмена", "Focus lost — cancelled"));
                     return false;
                 }
+
+                // Safe Enter-first flow: never clicks the bottom-right button (where Codex puts Voice Chat when empty!).
+                // If a draft/screenshots are already in the composer, Enter sends them untouched without duplicating text.
+                if (monitor != null && before != null)
+                {
+                    Interop.SendEnterOnly(hwnd);
+                    string prevStarted = before.LastStartedTs;
+                    string prevUserMsg = before.LastUserMsgTs;
+                    for (int k = 0; k < 8; k++)
+                    {
+                        Thread.Sleep(500);
+                        ThreadInfo after = monitor.RefreshSingleThread(ti);
+                        bool gotStarted = !string.IsNullOrEmpty(after.LastStartedTs) && after.LastStartedTs != prevStarted;
+                        bool gotUserMsg = !string.IsNullOrEmpty(after.LastUserMsgTs) && after.LastUserMsgTs != prevUserMsg;
+                        if (gotStarted || gotUserMsg)
+                        {
+                            if (log != null) log(Loc.T("✔ Черновик отправлен без дублирования", "✔ Draft sent without duplicating text"));
+                            Thread.Sleep(250);
+                            return true;
+                        }
+                    }
+                    if (Interop.GetForegroundWindow() != hwnd)
+                    {
+                        if (log != null) log(Loc.T("Фокус ушёл с Codex — отмена", "Focus lost — cancelled"));
+                        return false;
+                    }
+                }
+
                 bool sent = Interop.SendPasteAndEnter(message, hwnd);
                 // Brief flush so Chromium submits the message before we minimize Codex back
                 if (sent) Thread.Sleep(350);
