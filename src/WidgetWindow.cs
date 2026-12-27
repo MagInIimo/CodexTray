@@ -72,11 +72,13 @@ namespace CodexTray
             Topmost = true;
             UseLayoutRounding = true;
             SnapsToDevicePixels = true;
+            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+            TextOptions.SetTextRenderingMode(this, TextRenderingMode.ClearType);
 
             _contentHost = new Grid
             {
                 HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Stretch,
                 // Prevent child rebuilds from swallowing clicks mid-press (TempTray v1.4.4 fix)
                 IsHitTestVisible = false
             };
@@ -753,6 +755,9 @@ namespace CodexTray
         public static void PopulateContent(Grid host, CodexSnapshot snap, AppConfig cfg, Palette pal)
         {
             host.Children.Clear();
+            host.RowDefinitions.Clear();
+            host.ColumnDefinitions.Clear();
+            host.Margin = new Thickness(0);
             bool isLight = pal.IsLight;
             bool has = snap.HasRateLimits;
             double rem5 = snap.Remaining5hPct;
@@ -823,84 +828,115 @@ namespace CodexTray
             }
             else if (mode == WidgetLayoutMode.Stacked)
             {
-                StackPanel sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(7, 1, 7, 1) };
+                // Exact TempTray two-row Grid spacing, bar size (3x10), and font sizes (10.0 / 12.0)
+                host.Margin = new Thickness(cfg.ShowLabels ? 8 : 7, 2, 9, 2);
+                host.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+                host.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-                StackPanel r1 = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
-                r1.Children.Add(new Border
-                {
-                    Width = 3, Height = 11, CornerRadius = new CornerRadius(1.5),
-                    Background = Theme.FreezeBrush(q5Color), Margin = new Thickness(0, 0, 5, 0),
-                    VerticalAlignment = VerticalAlignment.Center
-                });
-                TextBlock s1Tb = new TextBlock { FontFamily = Theme.UiFont, VerticalAlignment = VerticalAlignment.Center };
-                if (cfg.ShowLabels)
-                {
-                    s1Tb.Inlines.Add(new System.Windows.Documents.Run(Loc.T("5ч ", "5h "))
-                    {
-                        FontSize = 9.8,
-                        Foreground = Theme.FreezeBrush(labelCol)
-                    });
-                }
-                s1Tb.Inlines.Add(new System.Windows.Documents.Run(pct5)
-                {
-                    FontSize = 10.6,
-                    FontWeight = FontWeights.SemiBold,
-                    Foreground = Theme.FreezeBrush(textCol)
-                });
-                r1.Children.Add(s1Tb);
-                sp.Children.Add(r1);
+                UIElement row1 = BuildStackedPillRow(
+                    q5Color,
+                    cfg.ShowLabels ? Loc.T("5ч", "5h") : null,
+                    pct5, labelCol, textCol);
+                Grid.SetRow(row1, 0);
+                host.Children.Add(row1);
 
-                StackPanel r2 = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 1, 0, 0) };
-                r2.Children.Add(new Border
-                {
-                    Width = 3, Height = 11, CornerRadius = new CornerRadius(1.5),
-                    Background = Theme.FreezeBrush(q7Color), Margin = new Thickness(0, 0, 5, 0),
-                    VerticalAlignment = VerticalAlignment.Center
-                });
-                TextBlock s2Tb = new TextBlock { FontFamily = Theme.UiFont, VerticalAlignment = VerticalAlignment.Center };
-                if (cfg.ShowLabels)
-                {
-                    s2Tb.Inlines.Add(new System.Windows.Documents.Run(Loc.T("7д ", "7d "))
-                    {
-                        FontSize = 9.8,
-                        Foreground = Theme.FreezeBrush(labelCol)
-                    });
-                }
-                s2Tb.Inlines.Add(new System.Windows.Documents.Run(cfg.ShowLabels ? pct7 : resetStr)
-                {
-                    FontSize = 10.6,
-                    Foreground = Theme.FreezeBrush(textCol)
-                });
-                r2.Children.Add(s2Tb);
-                sp.Children.Add(r2);
-
-                host.Children.Add(sp);
+                UIElement row2 = BuildStackedPillRow(
+                    q7Color,
+                    cfg.ShowLabels ? Loc.T("7д", "7d") : null,
+                    cfg.ShowLabels ? pct7 : resetStr, labelCol, textCol);
+                Grid.SetRow(row2, 1);
+                host.Children.Add(row2);
             }
             else
             {
-                StackPanel sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 1, 6, 1) };
-                StackPanel r1 = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-                r1.Children.Add(new Border
-                {
-                    Width = 3, Height = 11, CornerRadius = new CornerRadius(1.5),
-                    Background = Theme.FreezeBrush(q5Color), Margin = new Thickness(0, 0, 4, 0),
-                    VerticalAlignment = VerticalAlignment.Center
-                });
-                r1.Children.Add(new TextBlock
-                {
-                    Text = pct5,
-                    FontFamily = Theme.UiFont, FontSize = 10.6, FontWeight = FontWeights.SemiBold,
-                    Foreground = Theme.FreezeBrush(textCol), VerticalAlignment = VerticalAlignment.Center
-                });
-                sp.Children.Add(r1);
-                sp.Children.Add(new TextBlock
+                host.Margin = new Thickness(7, 2, 7, 2);
+                host.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+                host.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+                UIElement r1 = BuildStackedPillRow(q5Color, null, pct5, labelCol, textCol);
+                Grid.SetRow(r1, 0);
+                host.Children.Add(r1);
+
+                TextBlock r2 = new TextBlock
                 {
                     Text = resetStr,
-                    FontFamily = Theme.UiFont, FontSize = 9.2,
-                    Foreground = Theme.FreezeBrush(labelCol), HorizontalAlignment = HorizontalAlignment.Center
-                });
-                host.Children.Add(sp);
+                    FontFamily = Theme.UiFont, FontSize = 10.5, FontWeight = FontWeights.SemiBold,
+                    Foreground = Theme.FreezeBrush(labelCol),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                Grid.SetRow(r2, 1);
+                host.Children.Add(r2);
             }
+        }
+
+        private static UIElement BuildStackedPillRow(Color barColor, string label, string valueText, Color labelCol, Color textCol)
+        {
+            Grid g = new Grid { VerticalAlignment = VerticalAlignment.Center };
+            if (label != null)
+            {
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22) });
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+                Border bar = new Border
+                {
+                    Width = 3, Height = 10, CornerRadius = new CornerRadius(1.5),
+                    Background = Theme.FreezeBrush(barColor),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                Grid.SetColumn(bar, 0);
+                g.Children.Add(bar);
+
+                TextBlock lbl = new TextBlock
+                {
+                    Text = label,
+                    FontFamily = Theme.UiFont, FontSize = 10.0, FontWeight = FontWeights.SemiBold,
+                    Foreground = Theme.FreezeBrush(labelCol),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Left
+                };
+                Grid.SetColumn(lbl, 1);
+                g.Children.Add(lbl);
+
+                TextBlock val = new TextBlock
+                {
+                    Text = valueText,
+                    FontFamily = Theme.UiFont, FontSize = 12.0, FontWeight = FontWeights.SemiBold,
+                    Foreground = Theme.FreezeBrush(textCol),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Margin = new Thickness(0, -0.5, 0, 0)
+                };
+                Grid.SetColumn(val, 2);
+                g.Children.Add(val);
+                return g;
+            }
+
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Border b2 = new Border
+            {
+                Width = 3, Height = 10, CornerRadius = new CornerRadius(1.5),
+                Background = Theme.FreezeBrush(barColor),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(b2, 0);
+            g.Children.Add(b2);
+            TextBlock v2 = new TextBlock
+            {
+                Text = valueText,
+                FontFamily = Theme.UiFont, FontSize = 12.0, FontWeight = FontWeights.SemiBold,
+                Foreground = Theme.FreezeBrush(textCol),
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, -0.5, 0, 0)
+            };
+            Grid.SetColumn(v2, 1);
+            g.Children.Add(v2);
+            return g;
         }
 
         private void UpdateTooltip()
