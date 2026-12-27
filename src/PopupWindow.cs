@@ -60,14 +60,11 @@ namespace CodexTray
         private Border _layoutStackedPill;
         private Border _layoutHorizPill;
         private Border _layoutCompactPill;
-        private Border _dockLeftPill;
-        private Border _dockTrayPill;
         private Border _autostartBtn;
         private Ellipse _autostartDot;
         private TextBlock _autostartText;
 
         public event Action LayoutChanged;
-        public event Action DockSideChanged;
         public event Action SettingsChanged;
         public event Action LanguageChanged;
         public event Action RefreshThreadsRequested;
@@ -852,8 +849,6 @@ namespace CodexTray
             SetSegActive(_layoutStackedPill, mode == WidgetLayoutMode.Stacked);
             SetSegActive(_layoutHorizPill, mode == WidgetLayoutMode.Horizontal);
             SetSegActive(_layoutCompactPill, mode == WidgetLayoutMode.Compact);
-            SetSegActive(_dockLeftPill, _config.IsDockLeft());
-            SetSegActive(_dockTrayPill, !_config.IsDockLeft());
             SetSegActive(_modeUiPill, _config.SendMethod != "cli");
             SetSegActive(_modeCliPill, _config.SendMethod == "cli");
 
@@ -1000,6 +995,11 @@ namespace CodexTray
                 string stText;
                 if (ti.State == ThreadStateKind.Working)
                 { dotCol = Color.FromRgb(0x38, 0xBD, 0xF8); subCol = dotCol; stText = Loc.T("работает", "working"); }
+                else if (ti.State == ThreadStateKind.OldLimit)
+                {
+                    dotCol = _palette.MutedText; subCol = _palette.MutedText;
+                    stText = Loc.T("старый лимит (до сброса)", "old limit hit");
+                }
                 else if (ti.State == ThreadStateKind.LongLimit)
                 {
                     dotCol = Color.FromRgb(0xEF, 0x44, 0x44); subCol = dotCol;

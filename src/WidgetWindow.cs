@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
 using System.Windows.Shapes;
 
 namespace CodexTray
@@ -25,16 +26,18 @@ namespace CodexTray
         private bool _lastChromeOpen;
         private bool _lastChromeAlert;
         private bool _lastChromeLight;
+        private bool _lastChromeBorder;
         private string _lastChromeStyle;
         private string _lastContentKey;
         private string _lastTipKey;
+        private Size _cachedSize;
+        private string _cachedSizeKey;
 
-        private ContextMenu _openMenu;
-        private Window _activeMenuBackdrop;
+        private Window _openMenuWin;
+        private DateTime _menuOpenedUtc = DateTime.MinValue;
 
         public event Action TogglePopupRequested;
         public event Action LayoutChanged;
-        public event Action DockSideChanged;
         public event Action SettingsChanged;
         public event Action LanguageChanged;
         public event Action SupportRequested;
@@ -67,13 +70,13 @@ namespace CodexTray
             {
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
-                // Prevent child rebuilds (Children.Clear) from swallowing clicks mid-press (TempTray v1.4.4 fix)
+                // Prevent child rebuilds from swallowing clicks mid-press (TempTray v1.4.4 fix)
                 IsHitTestVisible = false
             };
 
             _pillBorder = new Border
             {
-                CornerRadius = new CornerRadius(9),
+                CornerRadius = new CornerRadius(8),
                 BorderThickness = new Thickness(1),
                 Child = _contentHost,
                 Cursor = Cursors.Hand,
@@ -136,8 +139,10 @@ namespace CodexTray
             _palette = Palette.Create(isLight);
             _lastChromeValid = false;
             _lastContentKey = null;
+            _cachedSizeKey = null;
             UpdateVisualContent(true);
             UpdatePillChrome();
+            UpdateSizeForMode();
         }
 
         public void SetPopupOpen(bool open)
@@ -151,6 +156,7 @@ namespace CodexTray
             _snapshot = snap ?? new CodexSnapshot();
             UpdateVisualContent(false);
             UpdatePillChrome();
+            UpdateSizeForMode();
             UpdateTooltip();
         }
 
@@ -159,6 +165,7 @@ namespace CodexTray
             _lastChromeValid = false;
             _lastContentKey = null;
             _lastTipKey = null;
+            _cachedSizeKey = null;
             UpdateVisualContent(true);
             UpdatePillChrome();
             UpdateSizeForMode();
@@ -168,19 +175,37 @@ namespace CodexTray
         public Size GetDesiredDipSize()
         {
             WidgetLayoutMode mode = _config.GetLayoutMode();
-            double h = mode == WidgetLayoutMode.Horizontal ? 38 : 40;
-            if (mode == WidgetLayoutMode.Horizontal)
-                return new Size(_config.ShowLabels ? 168 : 134, h);
-            if (mode == WidgetLayoutMode.Compact)
-                return new Size(64, h);
-            return new Size(_config.ShowLabels ? 96 : 74, h);
+            double h = mode == WidgetLayoutMode.Horizontal ? 34 : 38;
+            int rem5 = (int)Math.Round(_snapshot.Remaining5hPct);
+            int rem7 = (int)Math.Round(_snapshot.RemainingWeeklyPct);
+            string key = string.Format("{0}|{1}|{2}|{3}|{4}|{5}",
+                mode, _config.ShowLabels, Loc.IsRu,
+                _snapshot.HasRateLimits ? rem5.ToString() : "--",
+                _snapshot.HasRateLimits ? rem7.ToString() : "--",
+                _snapshot.EffectiveResetEpoch.HasValue ? "00:00" : "-");
+            if (key == _cachedSizeKey) return _cachedSize;
+
+            // Measure actual pill content tightly so there is zero dead horizontal padding!
+            Grid host = new Grid();
+            PopulateContent(host, _snapshot, _config, _palette);
+            Border probe = new Border { BorderThickness = new Thickness(1), Child = host };
+            probe.Measure(new Size(double.PositiveInfinity, h));
+            double measuredW = Math.Ceiling(probe.DesiredSize.Width) + 2;
+
+            _cachedSize = new Size(Math.Max(46, measuredW), h);
+            _cachedSizeKey = key;
+            return _cachedSize;
         }
 
         private void UpdateSizeForMode()
         {
             Size sz = GetDesiredDipSize();
-            Width = sz.Width;
-            Height = sz.Height;
+            if (Math.Abs(Width - sz.Width) > 0.5 || Math.Abs(Height - sz.Height) > 0.5)
+            {
+                Width = sz.Width;
+                Height = sz.Height;
+                if (LayoutChanged != null) LayoutChanged();
+            }
         }
 
         private void OnLeftClick(object sender, MouseButtonEventArgs e)
@@ -193,162 +218,278 @@ namespace CodexTray
         private void OnRightClick(object sender, MouseButtonEventArgs e)
         {
             e.Handled = true;
-            ShowContextMenu();
+            ShowModernContextMenu();
         }
 
         public void CloseOpenMenu()
         {
-            if (_openMenu != null) { try { _openMenu.IsOpen = false; } catch { } _openMenu = null; }
-            if (_activeMenuBackdrop != null) { try { _activeMenuBackdrop.Close(); } catch { } _activeMenuBackdrop = null; }
+            if (_openMenuWin != null)
+            {
+                Window w = _openMenuWin;
+                _openMenuWin = null;
+                try { w.Close(); } catch { }
+            }
         }
 
-        private void ShowContextMenu()
+        // Sleek Windows 11 Fluent floating menu window (replaces old-school WPF ContextMenu!)
+        private void ShowModernContextMenu()
         {
             CloseOpenMenu();
-            ContextMenu menu = new ContextMenu();
-            menu.Background = Theme.FreezeBrush(_palette.PopupBg);
-            menu.BorderBrush = Theme.FreezeBrush(_palette.PopupBorder);
-            menu.BorderThickness = new Thickness(1);
-            menu.Foreground = Theme.FreezeBrush(_palette.ValueText);
-            menu.Padding = new Thickness(4);
-            menu.Style = BuildFluentMenuStyle();
 
-            AddMenuItem(menu, Loc.T("Открыть панель CodexTray", "Open CodexTray panel"), false, delegate { if (TogglePopupRequested != null) TogglePopupRequested(); });
-            AddMenuItem(menu, Loc.T("Продолжить выбранные сейчас", "Continue selected now"), false, delegate { if (ContinueNowRequested != null) ContinueNowRequested(); });
-            menu.Items.Add(MakeSeparator());
+            Window menuWin = new Window
+            {
+                WindowStyle = WindowStyle.None,
+                AllowsTransparency = true,
+                Background = Brushes.Transparent,
+                ShowInTaskbar = false,
+                Topmost = true,
+                SizeToContent = SizeToContent.WidthAndHeight,
+                ResizeMode = ResizeMode.NoResize,
+                UseLayoutRounding = true,
+                SnapsToDevicePixels = true
+            };
+
+            Border outer = new Border
+            {
+                Margin = new Thickness(10),
+                CornerRadius = new CornerRadius(12),
+                Background = Theme.FreezeBrush(_palette.PopupBg),
+                BorderBrush = Theme.FreezeBrush(_palette.PopupBorder),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(6),
+                MinWidth = 228,
+                Effect = new DropShadowEffect
+                {
+                    BlurRadius = 20,
+                    ShadowDepth = 4,
+                    Opacity = _isLight ? 0.22 : 0.62,
+                    Color = Colors.Black
+                }
+            };
+
+            StackPanel sp = new StackPanel();
+            outer.Child = sp;
+            menuWin.Content = outer;
+
+            // Header strip
+            StackPanel hdr = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 4, 8, 6) };
+            FrameworkElement ico = Theme.CreateCodexIcon(15, _palette.Accent, Colors.White);
+            ico.Margin = new Thickness(0, 0, 7, 0);
+            hdr.Children.Add(ico);
+            hdr.Children.Add(new TextBlock
+            {
+                Text = "CodexTray  v" + UpdateChecker.GetCurrentVersionString(),
+                FontFamily = Theme.UiFont, FontSize = 11.2, FontWeight = FontWeights.SemiBold,
+                Foreground = Theme.FreezeBrush(_palette.ValueText), VerticalAlignment = VerticalAlignment.Center
+            });
+            sp.Children.Add(hdr);
+            sp.Children.Add(MakeMenuDivider());
+
+            AddMenuRow(sp, menuWin, Loc.T("Открыть панель", "Open panel"), false, false, delegate { if (TogglePopupRequested != null) TogglePopupRequested(); });
+            AddMenuRow(sp, menuWin, Loc.T("Продолжить выбранные сейчас", "Continue selected now"), false, true, delegate { if (ContinueNowRequested != null) ContinueNowRequested(); });
+            sp.Children.Add(MakeMenuDivider());
 
             WidgetLayoutMode mode = _config.GetLayoutMode();
-            AddMenuItem(menu, Loc.T("Вид: 1 строка", "Layout: Single row"), mode == WidgetLayoutMode.Horizontal, delegate
+            sp.Children.Add(MakeMenuCaption(Loc.T("ВИД НА ПАНЕЛИ", "TASKBAR LAYOUT")));
+            AddMenuRow(sp, menuWin, Loc.T("1 строка", "Single row"), mode == WidgetLayoutMode.Horizontal, false, delegate
             {
                 _config.SetLayoutMode(WidgetLayoutMode.Horizontal); _config.Save(); ApplyConfigChanges();
                 if (LayoutChanged != null) LayoutChanged();
             });
-            AddMenuItem(menu, Loc.T("Вид: 2 строки", "Layout: Two rows"), mode == WidgetLayoutMode.Stacked, delegate
+            AddMenuRow(sp, menuWin, Loc.T("2 строки", "Two rows"), mode == WidgetLayoutMode.Stacked, false, delegate
             {
                 _config.SetLayoutMode(WidgetLayoutMode.Stacked); _config.Save(); ApplyConfigChanges();
                 if (LayoutChanged != null) LayoutChanged();
             });
-            AddMenuItem(menu, Loc.T("Вид: Компактный", "Layout: Compact"), mode == WidgetLayoutMode.Compact, delegate
+            AddMenuRow(sp, menuWin, Loc.T("Компактный", "Compact"), mode == WidgetLayoutMode.Compact, false, delegate
             {
                 _config.SetLayoutMode(WidgetLayoutMode.Compact); _config.Save(); ApplyConfigChanges();
                 if (LayoutChanged != null) LayoutChanged();
             });
+            sp.Children.Add(MakeMenuDivider());
 
-            menu.Items.Add(MakeSeparator());
-            AddMenuItem(menu, Loc.T("Настроить фон и цвет…", "Customize background…"), false, delegate
+            AddMenuRow(sp, menuWin, Loc.T("Фон и цвет виджета…", "Widget background…"), false, false, delegate
             {
                 if (ColorDialogRequested != null) ColorDialogRequested();
             });
-            AddMenuItem(menu, Loc.T("Скрывать в играх (fullscreen)", "Hide in fullscreen"), _config.HideInFullscreen, delegate
-            {
-                _config.HideInFullscreen = !_config.HideInFullscreen; _config.Save();
-                if (SettingsChanged != null) SettingsChanged();
-            });
-            AddMenuItem(menu, Loc.T("Подписи (5ч / 7д)", "Show labels (5h / 7d)"), _config.ShowLabels, delegate
+            AddMenuRow(sp, menuWin, Loc.T("Подписи (5ч / 7д)", "Show labels (5h / 7d)"), _config.ShowLabels, false, delegate
             {
                 _config.ShowLabels = !_config.ShowLabels; _config.Save(); ApplyConfigChanges();
                 if (SettingsChanged != null) SettingsChanged();
             });
-
-            menu.Items.Add(MakeSeparator());
-            AddMenuItem(menu, Loc.T("Язык: Русский", "Language: Russian"), Loc.IsRu, delegate
+            AddMenuRow(sp, menuWin, Loc.T("Скрывать в играх", "Hide in fullscreen"), _config.HideInFullscreen, false, delegate
             {
+                _config.HideInFullscreen = !_config.HideInFullscreen; _config.Save();
+                if (SettingsChanged != null) SettingsChanged();
+            });
+            sp.Children.Add(MakeMenuDivider());
+
+            // Inline language switch row
+            Grid langRow = new Grid { Margin = new Thickness(8, 3, 8, 3) };
+            langRow.Children.Add(new TextBlock
+            {
+                Text = Loc.T("Язык", "Language"),
+                FontFamily = Theme.UiFont, FontSize = 11.4, Foreground = Theme.FreezeBrush(_palette.MutedText),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            Border langSeg = new Border { CornerRadius = new CornerRadius(6), Background = Theme.FreezeBrush(_palette.CardAltBg), Padding = new Thickness(2), HorizontalAlignment = HorizontalAlignment.Right };
+            StackPanel lsp = new StackPanel { Orientation = Orientation.Horizontal };
+            lsp.Children.Add(MakeMiniSeg("RU", Loc.IsRu, delegate
+            {
+                menuWin.Close();
                 _config.Language = "ru"; Loc.SetLanguage("ru"); _config.Save(); ApplyConfigChanges();
                 if (LanguageChanged != null) LanguageChanged();
-            });
-            AddMenuItem(menu, Loc.T("Язык: English", "Language: English"), !Loc.IsRu, delegate
+            }));
+            lsp.Children.Add(MakeMiniSeg("EN", !Loc.IsRu, delegate
             {
+                menuWin.Close();
                 _config.Language = "en"; Loc.SetLanguage("en"); _config.Save(); ApplyConfigChanges();
                 if (LanguageChanged != null) LanguageChanged();
-            });
+            }));
+            langSeg.Child = lsp;
+            langRow.Children.Add(langSeg);
+            sp.Children.Add(langRow);
 
-            AddMenuItem(menu, Loc.T("Автозапуск с Windows", "Launch at startup"), Interop.IsAutostartEnabled(), delegate
+            AddMenuRow(sp, menuWin, Loc.T("Автозапуск с Windows", "Launch at startup"), Interop.IsAutostartEnabled(), false, delegate
             {
                 Interop.SetAutostart(!Interop.IsAutostartEnabled());
                 if (SettingsChanged != null) SettingsChanged();
             });
-            AddMenuItem(menu, Loc.T("♥ Поддержать проект", "♥ Support project"), false, delegate
+            AddMenuRow(sp, menuWin, Loc.T("♥ Поддержать проект", "♥ Support project"), false, false, delegate
             {
                 if (SupportRequested != null) SupportRequested();
             });
-            menu.Items.Add(MakeSeparator());
-            AddMenuItem(menu, Loc.T("Выход", "Exit"), false, delegate
+            sp.Children.Add(MakeMenuDivider());
+            AddMenuRow(sp, menuWin, Loc.T("Выход", "Exit"), false, false, delegate
             {
                 if (ExitRequested != null) ExitRequested();
             });
 
-            _openMenu = menu;
-            menu.Closed += delegate { _openMenu = null; };
-            menu.PlacementTarget = this;
-            menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Top;
-            menu.IsOpen = true;
-        }
+            // Position cleanly above the pill without going off screen
+            menuWin.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            double mw = menuWin.DesiredSize.Width;
+            double mh = menuWin.DesiredSize.Height;
 
-        private Style BuildFluentMenuStyle()
-        {
-            Style st = new Style(typeof(ContextMenu));
-            ControlTemplate ct = new ControlTemplate(typeof(ContextMenu));
-            FrameworkElementFactory bd = new FrameworkElementFactory(typeof(Border));
-            bd.SetValue(Border.BackgroundProperty, Theme.FreezeBrush(_palette.PopupBg));
-            bd.SetValue(Border.BorderBrushProperty, Theme.FreezeBrush(_palette.PopupBorder));
-            bd.SetValue(Border.BorderThicknessProperty, new Thickness(1));
-            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(10));
-            bd.SetValue(Border.PaddingProperty, new Thickness(4));
-            FrameworkElementFactory sp = new FrameworkElementFactory(typeof(StackPanel));
-            sp.SetValue(StackPanel.IsItemsHostProperty, true);
-            bd.AppendChild(sp);
-            ct.VisualTree = bd;
-            st.Setters.Add(new Setter(ContextMenu.TemplateProperty, ct));
-            return st;
-        }
-
-        private void AddMenuItem(ContextMenu menu, string text, bool isChecked, Action onClick)
-        {
-            MenuItem mi = new MenuItem();
-            mi.Header = (isChecked ? "●  " : "    ") + text;
-            mi.Foreground = Theme.FreezeBrush(isChecked ? _palette.Accent : _palette.ValueText);
-            mi.FontFamily = Theme.UiFont;
-            mi.FontSize = 12;
-            mi.Padding = new Thickness(8, 5, 14, 5);
-            mi.Background = Brushes.Transparent;
-            mi.Cursor = Cursors.Hand;
-
-            Style st = new Style(typeof(MenuItem));
-            ControlTemplate ct = new ControlTemplate(typeof(MenuItem));
-            FrameworkElementFactory bd = new FrameworkElementFactory(typeof(Border), "bd");
-            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(6));
-            bd.SetValue(Border.PaddingProperty, new Thickness(8, 5, 14, 5));
-            bd.SetValue(Border.BackgroundProperty, Brushes.Transparent);
-            FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
-            cp.SetValue(ContentPresenter.ContentSourceProperty, "Header");
-            bd.AppendChild(cp);
-            ct.VisualTree = bd;
-            Trigger hover = new Trigger { Property = MenuItem.IsHighlightedProperty, Value = true };
-            hover.Setters.Add(new Setter(Border.BackgroundProperty, Theme.FreezeBrush(_palette.ButtonHoverBg), "bd"));
-            ct.Triggers.Add(hover);
-            st.Setters.Add(new Setter(MenuItem.TemplateProperty, ct));
-            mi.Style = st;
-
-            mi.Click += delegate { if (onClick != null) onClick(); };
-            menu.Items.Add(mi);
-        }
-
-        private Separator MakeSeparator()
-        {
-            return new Separator
+            IntPtr tbHwnd; Interop.RECT tbRect, trayRect;
+            if (Interop.TryGetTaskbarAnchors(out tbHwnd, out tbRect, out trayRect))
             {
-                Margin = new Thickness(8, 3, 8, 3),
-                Background = Theme.FreezeBrush(_palette.Divider),
-                Height = 1
+                double scale = Interop.GetTaskbarDpiScale(tbHwnd);
+                IntPtr wHwnd = new WindowInteropHelper(this).Handle;
+                Interop.RECT wr; Interop.GetWindowRect(wHwnd, out wr);
+                double left = (wr.Right / scale) - mw + 10;
+                double maxRight = (tbRect.Right / scale) - mw - 2;
+                if (left > maxRight) left = maxRight;
+                if (left < 4) left = 4;
+                double top = (tbRect.Top / scale) - mh + 6;
+                if (top < 4) top = 4;
+                menuWin.Left = left;
+                menuWin.Top = top;
+            }
+
+            _openMenuWin = menuWin;
+            _menuOpenedUtc = DateTime.UtcNow;
+            menuWin.KeyDown += delegate(object s, KeyEventArgs ke) { if (ke.Key == Key.Escape) CloseOpenMenu(); };
+            menuWin.Deactivated += delegate
+            {
+                if ((DateTime.UtcNow - _menuOpenedUtc).TotalMilliseconds >= 120) CloseOpenMenu();
             };
+            menuWin.Closed += delegate { if (_openMenuWin == menuWin) _openMenuWin = null; };
+            menuWin.Show();
+            menuWin.Activate();
+        }
+
+        private TextBlock MakeMenuCaption(string text)
+        {
+            return new TextBlock
+            {
+                Text = text, FontFamily = Theme.UiFont, FontSize = 9.0, FontWeight = FontWeights.SemiBold,
+                Foreground = Theme.FreezeBrush(_palette.MutedText), Margin = new Thickness(10, 4, 10, 2)
+            };
+        }
+
+        private Border MakeMenuDivider()
+        {
+            return new Border
+            {
+                Height = 1, Background = Theme.FreezeBrush(_palette.Divider), Margin = new Thickness(8, 4, 8, 4)
+            };
+        }
+
+        private Border MakeMiniSeg(string text, bool active, Action onClick)
+        {
+            Border b = new Border
+            {
+                CornerRadius = new CornerRadius(5),
+                Background = Theme.FreezeBrush(active ? _palette.ButtonActiveBg : Colors.Transparent),
+                Padding = new Thickness(8, 2, 8, 2), Cursor = Cursors.Hand,
+                Child = new TextBlock
+                {
+                    Text = text, FontFamily = Theme.UiFont, FontSize = 9.8,
+                    FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
+                    Foreground = Theme.FreezeBrush(active ? _palette.ValueText : _palette.MutedText)
+                }
+            };
+            b.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
+            {
+                e.Handled = true;
+                if (onClick != null) onClick();
+            };
+            return b;
+        }
+
+        private void AddMenuRow(StackPanel parent, Window menuWin, string text, bool isChecked, bool accentText, Action onClick)
+        {
+            Border row = new Border
+            {
+                CornerRadius = new CornerRadius(7),
+                Background = Brushes.Transparent,
+                Padding = new Thickness(8, 6, 12, 6),
+                Cursor = Cursors.Hand
+            };
+            Grid g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            TextBlock chk = new TextBlock
+            {
+                Text = isChecked ? "✓" : "",
+                FontFamily = Theme.UiFont, FontSize = 11.2, FontWeight = FontWeights.Bold,
+                Foreground = Theme.FreezeBrush(_palette.Accent),
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(chk, 0);
+            g.Children.Add(chk);
+
+            Color fg = accentText ? _palette.Accent : _palette.ValueText;
+            TextBlock lbl = new TextBlock
+            {
+                Text = text, FontFamily = Theme.UiFont, FontSize = 11.6,
+                FontWeight = (isChecked || accentText) ? FontWeights.SemiBold : FontWeights.Normal,
+                Foreground = Theme.FreezeBrush(fg), VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(lbl, 1);
+            g.Children.Add(lbl);
+
+            row.Child = g;
+            row.MouseEnter += delegate { row.Background = Theme.FreezeBrush(_palette.ButtonHoverBg); };
+            row.MouseLeave += delegate { row.Background = Brushes.Transparent; };
+            row.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
+            {
+                e.Handled = true;
+                menuWin.Close();
+                if (onClick != null) onClick();
+            };
+            parent.Children.Add(row);
         }
 
         private void UpdatePillChrome()
         {
             bool alert = _snapshot.WeeklyBlocked || _snapshot.AnySelectedLimit5h || (_snapshot.HasRateLimits && _snapshot.Remaining5hPct <= 10.0);
             string style = _config.GetEffectivePillStyle();
+            bool showBorder = _config.PillShowBorder;
             if (_lastChromeValid && _lastChromeHover == _hovered && _lastChromeOpen == _popupOpen &&
-                _lastChromeAlert == alert && _lastChromeLight == _isLight && _lastChromeStyle == style)
+                _lastChromeAlert == alert && _lastChromeLight == _isLight && _lastChromeStyle == style &&
+                _lastChromeBorder == showBorder)
                 return;
 
             _lastChromeValid = true;
@@ -357,10 +498,10 @@ namespace CodexTray
             _lastChromeAlert = alert;
             _lastChromeLight = _isLight;
             _lastChromeStyle = style;
+            _lastChromeBorder = showBorder;
 
             Color bg = _palette.PillBg;
             Color bd = _palette.PillBorder;
-            bool showBorder = _config.PillShowBorder;
 
             if (style == "subtle")
             {
@@ -424,15 +565,11 @@ namespace CodexTray
         {
             int rem5 = (int)Math.Round(_snapshot.Remaining5hPct);
             int rem7 = (int)Math.Round(_snapshot.RemainingWeeklyPct);
-            long now = CodexMonitor.NowEpoch();
-            long secsLeft = (_snapshot.EffectiveResetEpoch.HasValue && _snapshot.EffectiveResetEpoch.Value > now)
-                ? (_snapshot.EffectiveResetEpoch.Value - now) : 0;
-            string cd = _snapshot.HasRateLimits && _snapshot.EffectiveResetEpoch.HasValue
+            string resetStr = _snapshot.HasRateLimits && _snapshot.EffectiveResetEpoch.HasValue
                 ? CodexMonitor.EpochToLocal(_snapshot.EffectiveResetEpoch.Value).ToString("HH:mm") : "—";
-            string key = string.Format("{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}|{8}",
+            string key = string.Format("{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}",
                 _config.GetLayoutMode(), _config.ShowLabels, _isLight, Loc.IsRu,
-                _snapshot.HasRateLimits, rem5, rem7, cd,
-                (_snapshot.WeeklyBlocked ? "W" : (_snapshot.AnySelectedLimit5h ? "L" : (_snapshot.AnySelectedWorking ? "R" : "I"))));
+                _snapshot.HasRateLimits, rem5, rem7, resetStr);
             if (!force && key == _lastContentKey) return;
             _lastContentKey = key;
 
@@ -445,20 +582,15 @@ namespace CodexTray
             bool isLight = pal.IsLight;
             bool has = snap.HasRateLimits;
             double rem5 = snap.Remaining5hPct;
-            Color quotaColor = has ? Theme.GetQuotaColor(rem5, isLight) : pal.MutedText;
-            Color stateColor = snap.WeeklyBlocked
-                ? Color.FromRgb(0xEF, 0x44, 0x44)
-                : (snap.AnySelectedLimit5h
-                    ? Color.FromRgb(0xF5, 0x9E, 0x0B)
-                    : (snap.AnySelectedWorking ? Color.FromRgb(0x38, 0xBD, 0xF8) : quotaColor));
+            double rem7 = snap.RemainingWeeklyPct;
+            Color q5Color = has ? Theme.GetQuotaColor(rem5, isLight) : pal.MutedText;
+            Color q7Color = has ? Theme.GetWeeklyColor(rem7, isLight) : pal.MutedText;
 
             string pct5 = has ? (Math.Round(rem5).ToString("0") + "%") : "—%";
-            long now = CodexMonitor.NowEpoch();
-            string cd = (has && snap.EffectiveResetEpoch.HasValue)
+            string resetStr = (has && snap.EffectiveResetEpoch.HasValue)
                 ? CodexMonitor.EpochToLocal(snap.EffectiveResetEpoch.Value).ToString("HH:mm") : "—";
-            string pct7 = has ? (Math.Round(snap.RemainingWeeklyPct).ToString("0") + "%") : "—%";
+            string pct7 = has ? (Math.Round(rem7).ToString("0") + "%") : "—%";
 
-            // Use dark text if pill style is explicitly "light"
             string ps = cfg.GetEffectivePillStyle();
             Color textCol = ps == "light" ? Color.FromRgb(0x11, 0x18, 0x27) : (ps == "dark" ? Color.FromRgb(0xF5, 0xF6, 0xFA) : pal.ValueText);
             Color labelCol = ps == "light" ? Color.FromRgb(0x4B, 0x55, 0x63) : (ps == "dark" ? Color.FromRgb(0x9C, 0xA3, 0xB4) : pal.LabelText);
@@ -467,9 +599,14 @@ namespace CodexTray
 
             if (mode == WidgetLayoutMode.Horizontal)
             {
-                StackPanel row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(9, 0, 10, 0) };
-                FrameworkElement icon = Theme.CreateCodexIcon(17, pal.Accent, Colors.White);
-                icon.Margin = new Thickness(0, 0, 7, 0);
+                StackPanel row = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(7, 0, 8, 0)
+                };
+                FrameworkElement icon = Theme.CreateCodexIcon(16, pal.Accent, Colors.White);
+                icon.Margin = new Thickness(0, 0, 6, 0);
                 row.Children.Add(icon);
 
                 if (cfg.ShowLabels)
@@ -477,7 +614,7 @@ namespace CodexTray
                     row.Children.Add(new TextBlock
                     {
                         Text = Loc.T("5ч ", "5h "),
-                        FontFamily = Theme.UiFont, FontSize = 11.2,
+                        FontFamily = Theme.UiFont, FontSize = 11.0,
                         Foreground = Theme.FreezeBrush(labelCol), VerticalAlignment = VerticalAlignment.Center
                     });
                 }
@@ -485,25 +622,26 @@ namespace CodexTray
                 row.Children.Add(new TextBlock
                 {
                     Text = pct5,
-                    FontFamily = Theme.UiFont, FontSize = 12.6, FontWeight = FontWeights.SemiBold,
-                    Foreground = Theme.FreezeBrush(quotaColor), VerticalAlignment = VerticalAlignment.Center
+                    FontFamily = Theme.UiFont, FontSize = 12.2, FontWeight = FontWeights.SemiBold,
+                    Foreground = Theme.FreezeBrush(q5Color), VerticalAlignment = VerticalAlignment.Center
                 });
 
                 row.Children.Add(new Border
                 {
-                    Width = 1, Height = 14, Margin = new Thickness(8, 0, 8, 0),
+                    Width = 1, Height = 13, Margin = new Thickness(7, 0, 6, 0),
                     Background = Theme.FreezeBrush(pal.Divider), VerticalAlignment = VerticalAlignment.Center
-                });
-
-                row.Children.Add(new Ellipse
-                {
-                    Width = 6, Height = 6, Fill = Theme.FreezeBrush(stateColor),
-                    Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center
                 });
 
                 row.Children.Add(new TextBlock
                 {
-                    Text = cd,
+                    Text = "↻ ",
+                    FontFamily = Theme.UiFont, FontSize = 11.2,
+                    Foreground = Theme.FreezeBrush(labelCol), VerticalAlignment = VerticalAlignment.Center
+                });
+
+                row.Children.Add(new TextBlock
+                {
+                    Text = resetStr,
                     FontFamily = Theme.UiFont, FontSize = 11.6,
                     Foreground = Theme.FreezeBrush(textCol), VerticalAlignment = VerticalAlignment.Center
                 });
@@ -512,13 +650,13 @@ namespace CodexTray
             }
             else if (mode == WidgetLayoutMode.Stacked)
             {
-                StackPanel sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 1, 8, 1) };
+                StackPanel sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(7, 1, 7, 1) };
 
                 StackPanel r1 = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
                 r1.Children.Add(new Border
                 {
                     Width = 3, Height = 11, CornerRadius = new CornerRadius(1.5),
-                    Background = Theme.FreezeBrush(quotaColor), Margin = new Thickness(0, 0, 5, 0),
+                    Background = Theme.FreezeBrush(q5Color), Margin = new Thickness(0, 0, 5, 0),
                     VerticalAlignment = VerticalAlignment.Center
                 });
                 if (cfg.ShowLabels)
@@ -542,7 +680,7 @@ namespace CodexTray
                 r2.Children.Add(new Border
                 {
                     Width = 3, Height = 11, CornerRadius = new CornerRadius(1.5),
-                    Background = Theme.FreezeBrush(stateColor), Margin = new Thickness(0, 0, 5, 0),
+                    Background = Theme.FreezeBrush(q7Color), Margin = new Thickness(0, 0, 5, 0),
                     VerticalAlignment = VerticalAlignment.Center
                 });
                 if (cfg.ShowLabels)
@@ -556,7 +694,7 @@ namespace CodexTray
                 }
                 r2.Children.Add(new TextBlock
                 {
-                    Text = cfg.ShowLabels ? pct7 : cd,
+                    Text = cfg.ShowLabels ? pct7 : resetStr,
                     FontFamily = Theme.UiFont, FontSize = 10.4,
                     Foreground = Theme.FreezeBrush(textCol), VerticalAlignment = VerticalAlignment.Center
                 });
@@ -566,12 +704,12 @@ namespace CodexTray
             }
             else
             {
-                StackPanel sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(7, 1, 7, 1) };
+                StackPanel sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 1, 6, 1) };
                 StackPanel r1 = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
                 r1.Children.Add(new Border
                 {
                     Width = 3, Height = 11, CornerRadius = new CornerRadius(1.5),
-                    Background = Theme.FreezeBrush(quotaColor), Margin = new Thickness(0, 0, 4, 0),
+                    Background = Theme.FreezeBrush(q5Color), Margin = new Thickness(0, 0, 4, 0),
                     VerticalAlignment = VerticalAlignment.Center
                 });
                 r1.Children.Add(new TextBlock
@@ -583,7 +721,7 @@ namespace CodexTray
                 sp.Children.Add(r1);
                 sp.Children.Add(new TextBlock
                 {
-                    Text = cd,
+                    Text = resetStr,
                     FontFamily = Theme.UiFont, FontSize = 9.2,
                     Foreground = Theme.FreezeBrush(labelCol), HorizontalAlignment = HorizontalAlignment.Center
                 });

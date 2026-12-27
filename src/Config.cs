@@ -53,7 +53,7 @@ namespace CodexTray
             Layout = "horizontal";
             DockSide = "tray";
             IntervalMs = 2000;
-            GapPx = 6;
+            GapPx = -6;
             HideInFullscreen = true;
             ShowLabels = true;
             PillStyle = "transparent";

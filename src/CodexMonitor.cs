@@ -17,7 +17,8 @@ namespace CodexTray
         Limit5h = 2,
         LongLimit = 3,
         Completed = 4,
-        Aborted = 5
+        Aborted = 5,
+        OldLimit = 6
     }
 
     public sealed class ThreadInfo
@@ -276,9 +277,16 @@ namespace CodexTray
             {
                 ThreadInfo ti = snap.Threads[i];
                 long? eff = ComputeEffectiveReset(ti, snap);
-                bool isLong = snap.WeeklyBlocked || (ti.HitLimit && eff.HasValue && (eff.Value - now) > 6 * 3600);
+                bool matchesCurrentWindow = eff.HasValue && (
+                    (snap.Reset5hEpoch.HasValue && Math.Abs(eff.Value - snap.Reset5hEpoch.Value) <= 600) ||
+                    (snap.ResetWeeklyEpoch.HasValue && Math.Abs(eff.Value - snap.ResetWeeklyEpoch.Value) <= 3600));
+                DateTime? compUtc = ParseIsoUtc(ti.LastCompleteTs);
+                bool staleLimit = ti.HitLimit && !matchesCurrentWindow &&
+                                  compUtc.HasValue && (DateTime.UtcNow - compUtc.Value).TotalHours >= 10.0;
+                bool isLong = snap.WeeklyBlocked || (ti.HitLimit && !staleLimit && eff.HasValue && (eff.Value - now) > 6 * 3600);
 
                 if (ti.InProgress) ti.State = ThreadStateKind.Working;
+                else if (staleLimit) ti.State = ThreadStateKind.OldLimit;
                 else if (isLong) ti.State = ThreadStateKind.LongLimit;
                 else if (ti.HitLimit) ti.State = ThreadStateKind.Limit5h;
                 else if (!string.IsNullOrEmpty(ti.LastCompleteTs) && (string.IsNullOrEmpty(ti.LastAbortedTs) || string.CompareOrdinal(ti.LastCompleteTs, ti.LastAbortedTs) >= 0))

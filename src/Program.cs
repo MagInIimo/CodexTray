@@ -231,7 +231,6 @@ namespace CodexTray
 
             _widget.TogglePopupRequested += TogglePopup;
             _widget.LayoutChanged += delegate { PositionWidget(true); };
-            _widget.DockSideChanged += delegate { PositionWidget(true); };
             _widget.SettingsChanged += delegate { if (_popup.IsVisible) _popup.UpdateSnapshot(_lastSnapshot); };
             _widget.LanguageChanged += OnLanguageChanged;
             _widget.SupportRequested += ShowSupport;
@@ -243,7 +242,6 @@ namespace CodexTray
             _widget.ExitRequested += Shutdown;
 
             _popup.LayoutChanged += delegate { _widget.ApplyConfigChanges(); PositionWidget(true); PositionPopup(); };
-            _popup.DockSideChanged += delegate { PositionWidget(true); PositionPopup(); };
             _popup.SettingsChanged += delegate { _widget.ApplyConfigChanges(); };
             _popup.LanguageChanged += OnLanguageChanged;
             _popup.RefreshThreadsRequested += delegate { DoPoll(true); };
