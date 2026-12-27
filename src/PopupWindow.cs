@@ -87,7 +87,7 @@ namespace CodexTray
             _isLight = isLight;
             _palette = Palette.Create(isLight);
 
-            Title = "CodexTray";
+            Title = "CodexTray — Limits Panel";
             Width = 368; // 344 card + 12*2 shadow margin (exact TempTray width!)
             SizeToContent = SizeToContent.Height;
             WindowStartupLocation = WindowStartupLocation.Manual;

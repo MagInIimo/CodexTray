@@ -209,7 +209,7 @@ namespace CodexTray
         private readonly Application _app;
         private readonly AppConfig _config;
         private readonly CodexMonitor _monitor;
-        private readonly WidgetWindow _widget;
+        private WidgetWindow _widget;
         private readonly PopupWindow _popup;
         private readonly uint _myPid;
         private readonly EventWaitHandle _exitSignal;
@@ -220,7 +220,6 @@ namespace CodexTray
         private int _syncBurstStep;
 
         private CodexSnapshot _lastSnapshot = new CodexSnapshot();
-        private bool _hiddenForFullscreen;
         private bool _widgetVisible;
         private bool _popupPositionedOnce;
         private bool _sending;
@@ -231,13 +230,8 @@ namespace CodexTray
         private IntPtr _minHook;
         private IntPtr _cloakHook;
         private Interop.WinEventDelegate _fgHookProc;
-        private bool _hasPendingShow;
-        private int _pendingX;
-        private int _pendingY;
-        private int _pendingW;
-        private int _pendingH;
-        private IntPtr _pendingTbHwnd;
-        private DateTime _pendingShowSince = DateTime.MinValue;
+        private IntPtr _defaultOwner;
+        private IntPtr _attachedOwnerTb;
         private IntPtr _lastTaskbarHwnd;
         private DateTime _popupOpenedUtc = DateTime.MinValue;
         private DateTime _popupClosedUtc = DateTime.MinValue;
@@ -272,21 +266,10 @@ namespace CodexTray
             _widget = new WidgetWindow(_config, isLight);
             _popup = new PopupWindow(_config, isLight);
 
-            _widget.TogglePopupRequested += TogglePopup;
-            _widget.LayoutChanged += delegate { PositionWidget(true); };
-            _widget.SettingsChanged += delegate { if (_popup.IsVisible) _popup.UpdateSnapshot(_lastSnapshot); };
-            _widget.LanguageChanged += OnLanguageChanged;
-            _widget.SupportRequested += ShowSupport;
-            _widget.ColorDialogRequested += ShowColorDialog;
-            _widget.ContinueNowRequested += delegate { TriggerManualSend(); };
-            _widget.TaskbarRecreated += delegate { PositionWidget(true); };
-            _widget.DockAnchorUpdated += delegate { PositionWidget(false); };
-            _widget.DisplayChanged += delegate { PositionWidget(true); };
-            _widget.ThemeChanged += delegate { _popup.SetTheme(Interop.IsSystemLightTheme()); };
-            _widget.ExitRequested += Shutdown;
+            WireWidgetEvents(_widget);
 
-            _popup.LayoutChanged += delegate { _widget.ApplyConfigChanges(); PositionWidget(true); PositionPopup(); };
-            _popup.SettingsChanged += delegate { _widget.ApplyConfigChanges(); };
+            _popup.LayoutChanged += delegate { if (_widget != null) _widget.ApplyConfigChanges(); PositionWidget(true); PositionPopup(); };
+            _popup.SettingsChanged += delegate { if (_widget != null) _widget.ApplyConfigChanges(); PositionWidget(false); };
             _popup.LanguageChanged += OnLanguageChanged;
             _popup.RefreshThreadsRequested += delegate { DoPoll(true); };
             _popup.ContinueNowRequested += delegate { TriggerManualSend(); };
@@ -306,7 +289,9 @@ namespace CodexTray
             _popup.Deactivated += delegate
             {
                 // Grace period avoids Windows async foreground race closing popup immediately on open (TempTray v1.4.4 fix)
-                if (_popup.IsVisible && (DateTime.UtcNow - _popupOpenedUtc).TotalMilliseconds >= 180)
+                // Also keep popup visible when user presses Win+Shift+S / Snipping Tool to screenshot it!
+                if (_popup.IsVisible && (DateTime.UtcNow - _popupOpenedUtc).TotalMilliseconds >= 180 &&
+                    !Interop.IsScreenshotOverlay(Interop.GetForegroundWindow()))
                     ClosePopup();
             };
 
@@ -402,14 +387,58 @@ namespace CodexTray
                 {
                     uint fgPid;
                     Interop.GetWindowThreadProcessId(hwnd, out fgPid);
-                    if (fgPid != _myPid) ClosePopup();
+                    if (fgPid != _myPid && !Interop.IsScreenshotOverlay(hwnd)) ClosePopup();
                 }
             }
         }
 
+        private void WireWidgetEvents(WidgetWindow w)
+        {
+            w.TogglePopupRequested += TogglePopup;
+            w.LayoutChanged += delegate { PositionWidget(true); };
+            w.SettingsChanged += delegate { if (_popup.IsVisible) _popup.UpdateSnapshot(_lastSnapshot); PositionWidget(false); };
+            w.LanguageChanged += OnLanguageChanged;
+            w.SupportRequested += ShowSupport;
+            w.ColorDialogRequested += ShowColorDialog;
+            w.ContinueNowRequested += delegate { TriggerManualSend(); };
+            w.TaskbarRecreated += delegate { _attachedOwnerTb = IntPtr.Zero; PositionWidget(true); };
+            w.DockAnchorUpdated += delegate { PositionWidget(false); };
+            w.DisplayChanged += delegate { PositionWidget(true); };
+            w.ThemeChanged += delegate { _popup.SetTheme(Interop.IsSystemLightTheme()); };
+            w.ExitRequested += Shutdown;
+            w.Closed += delegate
+            {
+                // Explorer restart destroys owned windows — mark for clean recreation on next tick
+                if (!_shuttingDown && _widget == w)
+                {
+                    _widget = null;
+                    _widgetVisible = false;
+                    _attachedOwnerTb = IntPtr.Zero;
+                    _lastX = int.MinValue;
+                }
+            };
+        }
+
+        private void EnsureWidgetAlive()
+        {
+            if (_shuttingDown || _widget != null) return;
+            IntPtr tbHwnd; Interop.RECT tbRect, trayRect;
+            if (!Interop.TryGetTaskbarAnchors(out tbHwnd, out tbRect, out trayRect)) return;
+            _widget = new WidgetWindow(_config, Interop.IsSystemLightTheme());
+            WireWidgetEvents(_widget);
+            _widget.UpdateSnapshot(_lastSnapshot);
+            _widget.Left = -32000;
+            _widget.Top = -32000;
+            _widget.Show();
+            _defaultOwner = IntPtr.Zero;
+            _attachedOwnerTb = IntPtr.Zero;
+            _widgetVisible = false;
+            _lastX = int.MinValue;
+        }
+
         private void OnLanguageChanged()
         {
-            _widget.ApplyConfigChanges();
+            if (_widget != null) _widget.ApplyConfigChanges();
             _popup.RebuildForLanguage();
             PositionWidget(true);
             if (_popup.IsVisible) PositionPopup();
@@ -637,29 +666,32 @@ namespace CodexTray
         private void PositionWidget(bool force)
         {
             if (_shuttingDown) return;
-            IntPtr taskbarHwnd;
-            Interop.RECT tbRect, trayRect;
-            if (!Interop.TryGetTaskbarAnchors(out taskbarHwnd, out tbRect, out trayRect)) return;
+            EnsureWidgetAlive();
+            if (_widget == null) return;
 
             IntPtr myHwnd = new System.Windows.Interop.WindowInteropHelper(_widget).Handle;
             if (myHwnd == IntPtr.Zero) return;
 
-            bool isStartOverlay;
-            bool hidden = Interop.IsTaskbarHiddenOrObscured(taskbarHwnd, tbRect, _config.HideInFullscreen, _hiddenForFullscreen, _myPid, out isStartOverlay);
-            if (hidden)
+            IntPtr taskbarHwnd;
+            Interop.RECT tbRect, trayRect;
+            bool ok = Interop.TryGetTaskbarAnchors(out taskbarHwnd, out tbRect, out trayRect);
+            bool offscreen = !ok || Interop.IsTaskbarOffscreen(taskbarHwnd, tbRect);
+            if (offscreen)
             {
-                _hasPendingShow = false;
-                if (!_hiddenForFullscreen || _widgetVisible || force)
+                // Only call SWP_HIDEWINDOW when the taskbar itself is missing or auto-hidden off-screen.
+                // During fullscreen YouTube/games, DWM hides our owned pill atomically in the same frame as Shell_TrayWnd!
+                if (_widgetVisible || force)
                 {
-                    _hiddenForFullscreen = true;
                     _widgetVisible = false;
-                    Interop.SetWindowPos(myHwnd, Interop.HWND_TOPMOST, 0, 0, 0, 0,
-                        Interop.SWP_NOMOVE | Interop.SWP_NOSIZE | Interop.SWP_NOACTIVATE | Interop.SWP_HIDEWINDOW);
+                    Interop.SetWindowPos(myHwnd, IntPtr.Zero, 0, 0, 0, 0,
+                        Interop.SWP_NOZORDER | Interop.SWP_NOMOVE | Interop.SWP_NOSIZE | Interop.SWP_NOACTIVATE | Interop.SWP_HIDEWINDOW);
                     ClosePopup();
                 }
                 return;
             }
-            _hiddenForFullscreen = false;
+
+            if (_defaultOwner == IntPtr.Zero)
+                _defaultOwner = Interop.GetOwnerWindow(myHwnd);
 
             double scale = Interop.GetTaskbarDpiScale(taskbarHwnd);
             Size dip = _widget.GetDesiredDipSize();
@@ -671,62 +703,64 @@ namespace CodexTray
             int y = tbRect.Top + (tbRect.Height - pxH) / 2;
 
             bool wasHidden = !_widgetVisible;
-            if (wasHidden && !force && !isStartOverlay)
-            {
-                // Shared 100 ms fullscreen-exit settle (matching TempTray v1.0.3):
-                // Wait until both tbRect/trayRect and target position stop moving, then reveal atomically in 1 frame.
-                // Start Menu / Search (isStartOverlay == true) bypasses settle and shows in 0 ms!
-                DateTime now = DateTime.UtcNow;
-                bool sameTarget = _hasPendingShow &&
-                    x == _pendingX && y == _pendingY &&
-                    pxW == _pendingW && pxH == _pendingH &&
-                    taskbarHwnd == _pendingTbHwnd;
-                if (!sameTarget)
-                {
-                    _hasPendingShow = true;
-                    _pendingX = x; _pendingY = y; _pendingW = pxW; _pendingH = pxH;
-                    _pendingTbHwnd = taskbarHwnd;
-                    _pendingShowSince = now;
-                    _syncBurstStep = 0;
-                    _delayedSyncTimer.Stop();
-                    _delayedSyncTimer.Interval = TimeSpan.FromMilliseconds(40);
-                    _delayedSyncTimer.Start();
-                    return;
-                }
-                if ((now - _pendingShowSince).TotalMilliseconds < 100.0)
-                {
-                    if (!_delayedSyncTimer.IsEnabled)
-                    {
-                        _syncBurstStep = 0;
-                        _delayedSyncTimer.Interval = TimeSpan.FromMilliseconds(40);
-                        _delayedSyncTimer.Start();
-                    }
-                    return;
-                }
-            }
-            _hasPendingShow = false;
-
             bool moved = force || x != _lastX || y != _lastY || pxW != _lastW || pxH != _lastH || taskbarHwnd != _lastTaskbarHwnd;
-            bool needTop = wasHidden || force || !Interop.IsWindowAboveAnother(myHwnd, taskbarHwnd);
-            if (!moved && !needTop) return;
 
-            _lastX = x; _lastY = y; _lastW = pxW; _lastH = pxH; _lastTaskbarHwnd = taskbarHwnd; _widgetVisible = true;
-            if (wasHidden)
+            if (_config.HideInFullscreen)
             {
-                // Move & size WHILE hidden first, then reveal in place in a single frame
-                if (moved)
+                // Attach GWLP_HWNDPARENT = Shell_TrayWnd so DWM raises/lowers the pill atomically with the taskbar (0 ms, zero blink!).
+                bool newlyAttached = (_attachedOwnerTb != taskbarHwnd);
+                if (newlyAttached)
                 {
-                    Interop.SetWindowPos(myHwnd, Interop.HWND_TOPMOST, x, y, pxW, pxH,
-                        Interop.SWP_NOACTIVATE);
+                    Interop.SetOwnerWindow(myHwnd, taskbarHwnd);
+                    _attachedOwnerTb = taskbarHwnd;
+                }
+
+                if (!moved && !wasHidden && !newlyAttached) return;
+                _lastX = x; _lastY = y; _lastW = pxW; _lastH = pxH; _lastTaskbarHwnd = taskbarHwnd; _widgetVisible = true;
+
+                if (wasHidden && moved)
+                {
+                    Interop.SetWindowPos(myHwnd, IntPtr.Zero, x, y, pxW, pxH,
+                        Interop.SWP_NOZORDER | Interop.SWP_NOACTIVATE);
                     _widget.UpdateLayout();
                 }
-                Interop.SetWindowPos(myHwnd, Interop.HWND_TOPMOST, 0, 0, 0, 0,
-                    Interop.SWP_NOMOVE | Interop.SWP_NOSIZE | Interop.SWP_NOACTIVATE | Interop.SWP_SHOWWINDOW);
+
+                if (newlyAttached)
+                {
+                    IntPtr prev = Interop.GetWindow(taskbarHwnd, Interop.GW_HWNDPREV);
+                    IntPtr insertAfter = (prev == IntPtr.Zero || prev == myHwnd) ? Interop.HWND_TOPMOST : prev;
+                    uint flags = Interop.SWP_NOACTIVATE | (wasHidden ? Interop.SWP_SHOWWINDOW : 0u);
+                    if (!moved && !wasHidden) flags |= Interop.SWP_NOMOVE | Interop.SWP_NOSIZE;
+                    Interop.SetWindowPos(myHwnd, insertAfter, x, y, pxW, pxH, flags);
+                }
+                else
+                {
+                    // NEVER pass HWND_TOPMOST while owned by Shell_TrayWnd or it will float above fullscreen apps!
+                    uint flags = Interop.SWP_NOZORDER | Interop.SWP_NOACTIVATE;
+                    if (wasHidden) flags |= Interop.SWP_NOMOVE | Interop.SWP_NOSIZE | Interop.SWP_SHOWWINDOW;
+                    else if (!moved) flags |= Interop.SWP_NOMOVE | Interop.SWP_NOSIZE;
+                    Interop.SetWindowPos(myHwnd, IntPtr.Zero, x, y, pxW, pxH, flags);
+                }
             }
             else
             {
-                Interop.SetWindowPos(myHwnd, Interop.HWND_TOPMOST, x, y, pxW, pxH,
-                    Interop.SWP_NOACTIVATE | (moved ? 0u : (Interop.SWP_NOMOVE | Interop.SWP_NOSIZE)));
+                if (_attachedOwnerTb != IntPtr.Zero)
+                {
+                    Interop.SetOwnerWindow(myHwnd, _defaultOwner);
+                    _attachedOwnerTb = IntPtr.Zero;
+                }
+                bool needTop = wasHidden || force || !Interop.IsWindowAboveAnother(myHwnd, taskbarHwnd);
+                if (!moved && !needTop) return;
+                _lastX = x; _lastY = y; _lastW = pxW; _lastH = pxH; _lastTaskbarHwnd = taskbarHwnd; _widgetVisible = true;
+                if (wasHidden && moved)
+                {
+                    Interop.SetWindowPos(myHwnd, Interop.HWND_TOPMOST, x, y, pxW, pxH, Interop.SWP_NOACTIVATE);
+                    _widget.UpdateLayout();
+                }
+                uint flags = Interop.SWP_NOACTIVATE;
+                if (wasHidden) flags |= Interop.SWP_NOMOVE | Interop.SWP_NOSIZE | Interop.SWP_SHOWWINDOW;
+                else if (!moved) flags |= Interop.SWP_NOMOVE | Interop.SWP_NOSIZE;
+                Interop.SetWindowPos(myHwnd, Interop.HWND_TOPMOST, x, y, pxW, pxH, flags);
             }
         }
 
@@ -758,7 +792,15 @@ namespace CodexTray
             double tbRightDip = tbRect.Right / scale;
             double tbTopDip = tbRect.Top / scale;
 
+            // Align popup card directly above the CodexTray pill (matching TempTray!), compensating for 12px shadow margin
             double left = tbRightDip - pw - 8;
+            if (_widget != null)
+            {
+                IntPtr wHwnd = new System.Windows.Interop.WindowInteropHelper(_widget).Handle;
+                Interop.RECT wr;
+                if (wHwnd != IntPtr.Zero && Interop.GetWindowRect(wHwnd, out wr) && wr.Right > wr.Left && wr.Bottom <= tbRect.Bottom + 10)
+                    left = (wr.Right / scale) - pw + 12;
+            }
             if (left + pw > tbRightDip - 4) left = tbRightDip - pw - 4;
             if (left < tbLeftDip + 2) left = tbLeftDip + 2;
 
@@ -827,8 +869,9 @@ namespace CodexTray
             if (!_popup.IsVisible) { _dismissTimer.Stop(); return; }
             if ((Interop.GetAsyncKeyState(Interop.VK_ESCAPE) & 0x8000) != 0) { ClosePopup(); return; }
 
-            // Foreground switch dismiss with 260ms grace (TempTray v1.4.4 fix)
+            // Foreground switch dismiss with 260ms grace (TempTray v1.4.4 fix); keep open during screenshot tools!
             IntPtr curFg = Interop.GetForegroundWindow();
+            if (Interop.IsScreenshotOverlay(curFg)) return;
             if (_popupOpenedFg != IntPtr.Zero && curFg != IntPtr.Zero && curFg != _popupOpenedFg &&
                 (DateTime.UtcNow - _popupOpenedUtc).TotalMilliseconds >= 260)
             {
@@ -870,7 +913,17 @@ namespace CodexTray
             try { if (_fgHook != IntPtr.Zero) Interop.UnhookWinEvent(_fgHook); } catch { }
             try { if (_minHook != IntPtr.Zero) Interop.UnhookWinEvent(_minHook); } catch { }
             try { if (_cloakHook != IntPtr.Zero) Interop.UnhookWinEvent(_cloakHook); } catch { }
-            try { _popup.Close(); _widget.Close(); } catch { }
+            try
+            {
+                if (_widget != null)
+                {
+                    IntPtr wHwnd = new System.Windows.Interop.WindowInteropHelper(_widget).Handle;
+                    if (wHwnd != IntPtr.Zero && _attachedOwnerTb != IntPtr.Zero)
+                        Interop.SetOwnerWindow(wHwnd, _defaultOwner);
+                }
+            }
+            catch { }
+            try { _popup.Close(); if (_widget != null) _widget.Close(); } catch { }
             try { _exitSignal.Close(); } catch { }
             _app.Shutdown();
         }

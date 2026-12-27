@@ -20,6 +20,7 @@ namespace CodexTray
 
         public const int GWL_STYLE = -16;
         public const int GWL_EXSTYLE = -20;
+        public const int GWLP_HWNDPARENT = -8;
         public const int WS_CAPTION = 0x00C00000;
         public const int WS_THICKFRAME = 0x00040000;
         public const int WS_EX_TOOLWINDOW = 0x00000080;
@@ -41,7 +42,7 @@ namespace CodexTray
         private const int DWMWA_CLOAKED = 14;
         private const uint GA_ROOT = 2;
         private const int MONITOR_DEFAULTTOPRIMARY = 1;
-        private const uint GW_HWNDPREV = 3;
+        public const uint GW_HWNDPREV = 3;
 
         public const uint SWP_NOSIZE = 0x0001;
         public const uint SWP_NOMOVE = 0x0002;
@@ -279,6 +280,35 @@ namespace CodexTray
         [DllImport("user32.dll", SetLastError = true)]
         public static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
+        public static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
+
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
+        public static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+        public static IntPtr GetOwnerWindow(IntPtr hwnd)
+        {
+            try { return GetWindowLongPtr64(hwnd, GWLP_HWNDPARENT); } catch { return IntPtr.Zero; }
+        }
+
+        public static void SetOwnerWindow(IntPtr hwnd, IntPtr owner)
+        {
+            try { SetWindowLongPtr64(hwnd, GWLP_HWNDPARENT, owner); } catch { }
+        }
+
+        public static bool IsTaskbarOffscreen(IntPtr taskbarHwnd, RECT taskbarRect)
+        {
+            if (taskbarHwnd == IntPtr.Zero || !IsWindowVisible(taskbarHwnd)) return true;
+            IntPtr hMon = MonitorFromWindow(taskbarHwnd, MONITOR_DEFAULTTOPRIMARY);
+            MONITORINFO mi = new MONITORINFO();
+            mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+            if (!GetMonitorInfo(hMon, ref mi)) return false;
+            return taskbarRect.Top >= mi.rcMonitor.Bottom - 2 ||
+                   taskbarRect.Bottom <= mi.rcMonitor.Top + 2 ||
+                   taskbarRect.Left >= mi.rcMonitor.Right - 2 ||
+                   taskbarRect.Right <= mi.rcMonitor.Left + 2;
+        }
+
         [DllImport("user32.dll", SetLastError = true)]
         public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 
@@ -439,6 +469,28 @@ namespace CodexTray
             }
             catch { }
             return false;
+        }
+
+        public static bool IsScreenshotOverlay(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return false;
+            try
+            {
+                StringBuilder cls = new StringBuilder(128);
+                GetClassName(hwnd, cls, cls.Capacity);
+                string cn = cls.ToString();
+                if (cn.StartsWith("ScreenClipping", StringComparison.OrdinalIgnoreCase)) return true;
+                uint pid;
+                GetWindowThreadProcessId(hwnd, out pid);
+                if (pid == 0) return false;
+                using (Process p = Process.GetProcessById((int)pid))
+                {
+                    string pn = (p.ProcessName ?? "").ToLowerInvariant();
+                    return pn == "screenclippinghost" || pn == "snippingtool" || pn == "sharex" ||
+                           pn == "lightshot" || pn == "greenshot" || pn == "flameshot";
+                }
+            }
+            catch { return false; }
         }
 
         private static bool IsStartOrSearchShellHost(IntPtr hwnd)
