@@ -20,7 +20,6 @@ namespace CodexTray
 
         public const int GWL_STYLE = -16;
         public const int GWL_EXSTYLE = -20;
-        public const int GWLP_HWNDPARENT = -8;
         public const int WS_CAPTION = 0x00C00000;
         public const int WS_THICKFRAME = 0x00040000;
         public const int WS_EX_TOOLWINDOW = 0x00000080;
@@ -30,6 +29,9 @@ namespace CodexTray
         public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
         public const uint EVENT_SYSTEM_MINIMIZESTART = 0x0016;
         public const uint EVENT_SYSTEM_MINIMIZEEND = 0x0017;
+        public const uint EVENT_OBJECT_SHOW = 0x8002;
+        public const uint EVENT_OBJECT_REORDER = 0x8004;
+        public const uint EVENT_OBJECT_LOCATIONCHANGE = 0x800B;
         public const uint EVENT_OBJECT_CLOAKED = 0x8017;
         public const uint EVENT_OBJECT_UNCLOAKED = 0x8018;
         public const uint WINEVENT_OUTOFCONTEXT = 0x0000;
@@ -280,35 +282,6 @@ namespace CodexTray
         [DllImport("user32.dll", SetLastError = true)]
         public static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 
-        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
-        public static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
-
-        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
-        public static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
-
-        public static IntPtr GetOwnerWindow(IntPtr hwnd)
-        {
-            try { return GetWindowLongPtr64(hwnd, GWLP_HWNDPARENT); } catch { return IntPtr.Zero; }
-        }
-
-        public static void SetOwnerWindow(IntPtr hwnd, IntPtr owner)
-        {
-            try { SetWindowLongPtr64(hwnd, GWLP_HWNDPARENT, owner); } catch { }
-        }
-
-        public static bool IsTaskbarOffscreen(IntPtr taskbarHwnd, RECT taskbarRect)
-        {
-            if (taskbarHwnd == IntPtr.Zero || !IsWindowVisible(taskbarHwnd)) return true;
-            IntPtr hMon = MonitorFromWindow(taskbarHwnd, MONITOR_DEFAULTTOPRIMARY);
-            MONITORINFO mi = new MONITORINFO();
-            mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
-            if (!GetMonitorInfo(hMon, ref mi)) return false;
-            return taskbarRect.Top >= mi.rcMonitor.Bottom - 2 ||
-                   taskbarRect.Bottom <= mi.rcMonitor.Top + 2 ||
-                   taskbarRect.Left >= mi.rcMonitor.Right - 2 ||
-                   taskbarRect.Right <= mi.rcMonitor.Left + 2;
-        }
-
         [DllImport("user32.dll", SetLastError = true)]
         public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 
@@ -549,9 +522,10 @@ namespace CodexTray
             int xL = taskbarRect.Left + Math.Min(80, Math.Max(12, taskbarRect.Width / 8));
             int xM = (taskbarRect.Left + taskbarRect.Right) / 2;
             int xR = taskbarRect.Right - Math.Min(28, Math.Max(10, taskbarRect.Width / 20));
-            if (!IsPointOnTaskbar(xL, midY, taskbarHwnd, myPid) &&
-                !IsPointOnTaskbar(xM, midY, taskbarHwnd, myPid) &&
-                !IsPointOnTaskbar(xR, midY, taskbarHwnd, myPid))
+            bool hitL = IsPointOnTaskbar(xL, midY, taskbarHwnd, myPid);
+            bool hitM = IsPointOnTaskbar(xM, midY, taskbarHwnd, myPid);
+            bool hitR = IsPointOnTaskbar(xR, midY, taskbarHwnd, myPid);
+            if (!hitL && !hitM && !hitR)
                 return true;
 
             IntPtr fg = GetForegroundWindow();
@@ -575,6 +549,14 @@ namespace CodexTray
             }
             if (!IsWindowVisible(fg) || IsIconic(fg) || IsWindowCloaked(fg)) return false;
             if (MonitorFromWindow(fg, MONITOR_DEFAULTTOPRIMARY) != hMon) return false;
+
+            // Firefox/browser fullscreen exit: Shell_TrayWnd is already physically visible at all 3 points AND above fg
+            // while fgRect is still shrinking for 1-2 frames — show immediately without blinking hidden!
+            if (hitL && hitM && hitR && IsWindowAboveAnother(taskbarHwnd, fg))
+            {
+                _lastFullscreenHwnd = IntPtr.Zero;
+                return false;
+            }
 
             RECT fgRect;
             if (GetWindowRect(fg, out fgRect))
