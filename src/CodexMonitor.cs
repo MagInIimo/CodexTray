@@ -116,6 +116,7 @@ namespace CodexTray
 
         private readonly string _sessionsDir;
         private readonly string _indexPath;
+        private readonly object _pollLock = new object();
         private readonly Dictionary<string, RolloutCacheEntry> _rolloutCache = new Dictionary<string, RolloutCacheEntry>();
         private readonly Dictionary<string, MetaCacheEntry> _metaCache = new Dictionary<string, MetaCacheEntry>();
         private readonly List<float> _remHistory = new List<float>();
@@ -158,6 +159,14 @@ namespace CodexTray
         }
 
         public CodexSnapshot Poll(AppConfig cfg, bool forceRescanFiles)
+        {
+            lock (_pollLock)
+            {
+                return PollLocked(cfg, forceRescanFiles);
+            }
+        }
+
+        private CodexSnapshot PollLocked(AppConfig cfg, bool forceRescanFiles)
         {
             CodexSnapshot snap = new CodexSnapshot();
             long now = NowEpoch();
@@ -277,7 +286,8 @@ namespace CodexTray
             snap.Remaining5hHistory = _remHistory.ToArray();
             snap.Used5hHistory = _usedHistory.ToArray();
 
-            HashSet<string> selected = new HashSet<string>(cfg.SelectedThreadIds ?? new List<string>());
+            List<string> selSnap = cfg.SelectedThreadIds != null ? new List<string>(cfg.SelectedThreadIds) : new List<string>();
+            HashSet<string> selected = new HashSet<string>(selSnap);
             long? selLimitReset = null;
 
             for (int i = 0; i < snap.Threads.Count; i++)
@@ -330,27 +340,30 @@ namespace CodexTray
 
         public ThreadInfo RefreshSingleThread(ThreadInfo ti)
         {
-            if (ti == null || string.IsNullOrEmpty(ti.FilePath)) return ti;
-            RolloutCacheEntry entry = UpdateRolloutCache(ti.FilePath, true);
-            DateTime? startedDt = ParseIsoUtc(entry.LastStartedTs);
-            DateTime? completeDt = ParseIsoUtc(entry.LastCompleteTs);
-            DateTime? abortedDt = ParseIsoUtc(entry.LastAbortedTs);
-            DateTime? endedDt = completeDt;
-            if (abortedDt.HasValue && (!endedDt.HasValue || abortedDt.Value > endedDt.Value))
-                endedDt = abortedDt;
+            lock (_pollLock)
+            {
+                if (ti == null || string.IsNullOrEmpty(ti.FilePath)) return ti;
+                RolloutCacheEntry entry = UpdateRolloutCache(ti.FilePath, true);
+                DateTime? startedDt = ParseIsoUtc(entry.LastStartedTs);
+                DateTime? completeDt = ParseIsoUtc(entry.LastCompleteTs);
+                DateTime? abortedDt = ParseIsoUtc(entry.LastAbortedTs);
+                DateTime? endedDt = completeDt;
+                if (abortedDt.HasValue && (!endedDt.HasValue || abortedDt.Value > endedDt.Value))
+                    endedDt = abortedDt;
 
-            ThreadInfo copy = new ThreadInfo();
-            copy.Id = ti.Id;
-            copy.Title = ti.Title;
-            copy.Cwd = ti.Cwd;
-            copy.Project = ti.Project;
-            copy.FilePath = ti.FilePath;
-            copy.LastStartedTs = entry.LastStartedTs;
-            copy.LastCompleteTs = entry.LastCompleteTs;
-            copy.LastAbortedTs = entry.LastAbortedTs;
-            copy.LastUserMsgTs = entry.LastUserMsgTs;
-            copy.InProgress = startedDt.HasValue && (!endedDt.HasValue || startedDt.Value > endedDt.Value);
-            return copy;
+                ThreadInfo copy = new ThreadInfo();
+                copy.Id = ti.Id;
+                copy.Title = ti.Title;
+                copy.Cwd = ti.Cwd;
+                copy.Project = ti.Project;
+                copy.FilePath = ti.FilePath;
+                copy.LastStartedTs = entry.LastStartedTs;
+                copy.LastCompleteTs = entry.LastCompleteTs;
+                copy.LastAbortedTs = entry.LastAbortedTs;
+                copy.LastUserMsgTs = entry.LastUserMsgTs;
+                copy.InProgress = startedDt.HasValue && (!endedDt.HasValue || startedDt.Value > endedDt.Value);
+                return copy;
+            }
         }
 
         private List<FileInfo> FindRecentRollouts(int limit)

@@ -106,7 +106,7 @@ namespace CodexTray
             Loc.SetLanguage("ru");
             cfg.Message = "продолжай";
             PopupWindow popRu = new PopupWindow(cfg, false);
-            popRu.SetUpdateAvailable("v1.1.0", UpdateChecker.LatestReleasePageUrl);
+            popRu.SetUpdateAvailable("v" + UpdateChecker.GetCurrentVersionString(), UpdateChecker.LatestReleasePageUrl);
             popRu.UpdateSnapshot(snap);
             popRu.SetLogLine("Отслеживаю 1 чат · сброс в 10:23:26");
             SaveElementPng((FrameworkElement)popRu.Content, 368, 0, Path.Combine(outDir, "popup_dark.png"));
@@ -115,7 +115,7 @@ namespace CodexTray
             Loc.SetLanguage("en");
             cfg.Message = "continue";
             PopupWindow popEn = new PopupWindow(cfg, false);
-            popEn.SetUpdateAvailable("v1.1.0", UpdateChecker.LatestReleasePageUrl);
+            popEn.SetUpdateAvailable("v" + UpdateChecker.GetCurrentVersionString(), UpdateChecker.LatestReleasePageUrl);
             popEn.UpdateSnapshot(snap);
             popEn.SetLogLine("Monitoring 1 chat · reset at 10:23:26");
             SaveElementPng((FrameworkElement)popEn.Content, 368, 0, Path.Combine(outDir, "popup_en.png"));
@@ -207,6 +207,7 @@ namespace CodexTray
         private int _lastW = int.MinValue;
         private int _lastH = int.MinValue;
         private DateTime _lastPollUtc = DateTime.MinValue;
+        private readonly object _retryLock = new object();
         private readonly Dictionary<string, long> _retryAfterEpoch = new Dictionary<string, long>();
         private readonly Dictionary<string, int> _retryCount = new Dictionary<string, int>();
 
@@ -400,9 +401,12 @@ namespace CodexTray
                 if (!eff.HasValue || now < eff.Value + _config.BufferSec) continue;
 
                 long retryAfter;
-                if (_retryAfterEpoch.TryGetValue(ti.Id, out retryAfter) && now < retryAfter) continue;
                 int attempts;
-                if (_retryCount.TryGetValue(ti.Id, out attempts) && attempts >= 3) continue;
+                lock (_retryLock)
+                {
+                    if (_retryAfterEpoch.TryGetValue(ti.Id, out retryAfter) && now < retryAfter) continue;
+                    if (_retryCount.TryGetValue(ti.Id, out attempts) && attempts >= 3) continue;
+                }
 
                 SentRecord prev;
                 if (_config.SentHistory != null && _config.SentHistory.TryGetValue(ti.Id, out prev))
@@ -464,10 +468,13 @@ namespace CodexTray
                     if (!ok)
                     {
                         int n = 0;
-                        _retryCount.TryGetValue(ti.Id, out n);
-                        n++;
-                        _retryCount[ti.Id] = n;
-                        _retryAfterEpoch[ti.Id] = CodexMonitor.NowEpoch() + 60;
+                        lock (_retryLock)
+                        {
+                            _retryCount.TryGetValue(ti.Id, out n);
+                            n++;
+                            _retryCount[ti.Id] = n;
+                            _retryAfterEpoch[ti.Id] = CodexMonitor.NowEpoch() + 60;
+                        }
                         SetLog(n >= 3
                             ? (Loc.T("✖ Остановлено после 3 попыток: ", "✖ Stopped after 3 retries: ") + Short(ti.Title))
                             : (Loc.T(string.Format("✖ Ошибка ({0}/3), повтор через 60с: ", n), string.Format("✖ Failed ({0}/3), retry in 60s: ", n)) + Short(ti.Title)));
@@ -479,6 +486,7 @@ namespace CodexTray
                     long deadline = CodexMonitor.NowEpoch() + 18;
                     while (CodexMonitor.NowEpoch() < deadline)
                     {
+                        if (_shuttingDown) return;
                         Thread.Sleep(1200);
                         ThreadInfo after = _monitor.RefreshSingleThread(ti);
                         bool gotStarted = !string.IsNullOrEmpty(after.LastStartedTs) && after.LastStartedTs != prevStarted;
@@ -493,29 +501,43 @@ namespace CodexTray
                     if (!confirmed)
                     {
                         int n = 0;
-                        _retryCount.TryGetValue(ti.Id, out n);
-                        n++;
-                        _retryCount[ti.Id] = n;
-                        _retryAfterEpoch[ti.Id] = CodexMonitor.NowEpoch() + 60;
+                        lock (_retryLock)
+                        {
+                            _retryCount.TryGetValue(ti.Id, out n);
+                            n++;
+                            _retryCount[ti.Id] = n;
+                            _retryAfterEpoch[ti.Id] = CodexMonitor.NowEpoch() + 60;
+                        }
                         SetLog(n >= 2
                             ? (Loc.T("✖ Не подтверждено (2 попытки): ", "✖ Not confirmed (2 tries): ") + Short(ti.Title))
                             : (Loc.T("⚠ Не подтверждено, повтор через 60с: ", "⚠ Not confirmed, retrying in 60s: ") + Short(ti.Title)));
                         continue;
                     }
 
-                    _retryCount.Remove(ti.Id);
-                    _retryAfterEpoch.Remove(ti.Id);
-                    SentRecord rec = new SentRecord();
-                    rec.ResetEpoch = resetEpoch.HasValue ? resetEpoch.Value : CodexMonitor.NowEpoch();
-                    rec.CompleteTs = completeTs;
-                    if (_config.SentHistory == null) _config.SentHistory = new Dictionary<string, SentRecord>();
-                    _config.SentHistory[ti.Id] = rec;
-                    _config.Save();
+                    lock (_retryLock)
+                    {
+                        _retryCount.Remove(ti.Id);
+                        _retryAfterEpoch.Remove(ti.Id);
+                    }
+                    string doneId = ti.Id;
+                    string doneTitle = ti.Title;
+                    long doneReset = resetEpoch.HasValue ? resetEpoch.Value : CodexMonitor.NowEpoch();
+                    string doneComplete = completeTs;
+                    _widget.Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        SentRecord rec = new SentRecord();
+                        rec.ResetEpoch = doneReset;
+                        rec.CompleteTs = doneComplete;
+                        if (_config.SentHistory == null) _config.SentHistory = new Dictionary<string, SentRecord>();
+                        _config.SentHistory[doneId] = rec;
+                        _config.Save();
+                    }));
 
-                    SetLog(Loc.T("✔ Отправлено и подтверждено: ", "✔ Sent & confirmed: ") + Short(ti.Title));
+                    SetLog(Loc.T("✔ Отправлено и подтверждено: ", "✔ Sent & confirmed: ") + Short(doneTitle));
                     Thread.Sleep(500);
                 }
 
+                if (_shuttingDown) return;
                 _widget.Dispatcher.BeginInvoke(new Action(delegate
                 {
                     _sending = false;
@@ -527,6 +549,7 @@ namespace CodexTray
 
         private void SetLog(string msg)
         {
+            if (_shuttingDown) return;
             _widget.Dispatcher.BeginInvoke(new Action(delegate { _popup.SetLogLine(msg); }));
         }
 
@@ -613,6 +636,7 @@ namespace CodexTray
             _popup.UpdateSnapshot(_lastSnapshot);
             _popup.Show();
             _popup.UpdateLayout();
+            _popup.UpdateSnapshot(_lastSnapshot); // refresh bar widths using ActualWidth after layout
             PositionPopup();
             IntPtr pHwnd = new System.Windows.Interop.WindowInteropHelper(_popup).Handle;
             if (pHwnd != IntPtr.Zero) Interop.SetForegroundWindow(pHwnd);
@@ -631,6 +655,7 @@ namespace CodexTray
             _dismissTimer.Stop();
             if (_popup.IsVisible)
             {
+                _popup.FlushPendingInputs();
                 _popup.Hide();
                 _popupClosedUtc = DateTime.UtcNow;
             }

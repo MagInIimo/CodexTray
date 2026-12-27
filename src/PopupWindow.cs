@@ -789,7 +789,7 @@ namespace CodexTray
             {
                 Content = text, FontFamily = Theme.UiFont, FontSize = fontSize,
                 Padding = padding, BorderThickness = new Thickness(1),
-                Background = Brushes.Transparent, BorderBrush = Brushes.Transparent,
+                Background = Theme.FreezeBrush(Color.FromArgb(0x01, 0x00, 0x00, 0x00)), BorderBrush = Brushes.Transparent,
                 Foreground = Theme.FreezeBrush(_palette.MutedText),
                 Cursor = Cursors.Hand, Height = 26,
                 HorizontalAlignment = HorizontalAlignment.Stretch, Tag = "off"
@@ -901,6 +901,11 @@ namespace CodexTray
             };
         }
 
+        public void FlushPendingInputs()
+        {
+            SaveInputs();
+        }
+
         private void SaveInputs()
         {
             if (_msgBox != null && _msgBox.Text.Trim().Length > 0)
@@ -921,7 +926,7 @@ namespace CodexTray
             b.Tag = active ? "on" : "off";
             b.Background = Theme.FreezeBrush(active
                 ? (_isLight ? Color.FromRgb(0xFF, 0xFF, 0xFF) : Color.FromRgb(0x28, 0x2C, 0x36))
-                : Colors.Transparent);
+                : Color.FromArgb(0x01, 0x00, 0x00, 0x00));
             b.BorderBrush = Theme.FreezeBrush(active ? _palette.CardBorder : Colors.Transparent);
             b.Foreground = Theme.FreezeBrush(active ? _palette.ValueText : _palette.MutedText);
             b.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
@@ -1143,7 +1148,7 @@ namespace CodexTray
                 textSp.Children.Add(new TextBlock { Text = pfx + stText, FontFamily = Theme.UiFont, FontSize = 8.4, Foreground = Theme.FreezeBrush(subCol), TextTrimming = TextTrimming.CharacterEllipsis });
                 Grid.SetColumn(textSp, 2); g.Children.Add(textSp);
 
-                Border openBtn = new Border { CornerRadius = new CornerRadius(4), Background = Brushes.Transparent, Padding = new Thickness(5, 2, 5, 2), Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center, Child = new TextBlock { Text = "↗", FontFamily = Theme.UiFont, FontSize = 10, Foreground = Theme.FreezeBrush(_palette.MutedText) } };
+                Border openBtn = new Border { CornerRadius = new CornerRadius(4), Background = Theme.FreezeBrush(Color.FromArgb(0x01, 0x00, 0x00, 0x00)), Padding = new Thickness(5, 2, 5, 2), Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center, Child = new TextBlock { Text = "↗", FontFamily = Theme.UiFont, FontSize = 10, Foreground = Theme.FreezeBrush(_palette.MutedText) } };
                 openBtn.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; CodexMonitor.OpenThreadDeepLink(tid); };
                 Grid.SetColumn(openBtn, 3); g.Children.Add(openBtn);
 
@@ -1353,7 +1358,7 @@ namespace CodexTray
 
             string[] ids = { "transparent", "subtle", "dark", "light", "custom" };
             string[] names = { Loc.T("Прозр.", "Clear"), Loc.T("Стекло", "Glass"), Loc.T("Тёмн.", "Dark"), Loc.T("Светл.", "Light"), Loc.T("Свой", "Custom") };
-            Border presetWrap = new Border { CornerRadius = new CornerRadius(8), Background = Theme.FreezeBrush(Color.FromRgb(0x13, 0x15, 0x1B)), BorderBrush = Theme.FreezeBrush(pal.CardBorder), BorderThickness = new Thickness(1), Padding = new Thickness(2), Margin = new Thickness(0, 0, 0, 12) };
+            Border presetWrap = new Border { CornerRadius = new CornerRadius(8), Background = Theme.FreezeBrush(isLight ? Color.FromArgb(0x0D, 0x00, 0x00, 0x00) : Color.FromRgb(0x13, 0x15, 0x1B)), BorderBrush = Theme.FreezeBrush(pal.CardBorder), BorderThickness = new Thickness(1), Padding = new Thickness(2), Margin = new Thickness(0, 0, 0, 12) };
             UniformGrid presetGrid = new UniformGrid { Columns = 5 };
             Border[] presetBtns = new Border[ids.Length];
             presetWrap.Child = presetGrid;
@@ -1385,7 +1390,7 @@ namespace CodexTray
             TextBlock opVal = new TextBlock { Text = curOpacity + "%", FontFamily = Theme.UiFont, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Theme.FreezeBrush(pal.ValueText), HorizontalAlignment = HorizontalAlignment.Right };
             opHdr.Children.Add(opVal); sp.Children.Add(opHdr);
 
-            Border slTrack = new Border { Height = 20, Background = Brushes.Transparent, Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 0, 12) };
+            Border slTrack = new Border { Height = 20, Background = Theme.FreezeBrush(Color.FromArgb(0x01, 0x00, 0x00, 0x00)), Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 0, 12) };
             Grid slGrid = new Grid();
             Border slBgBar = new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = Theme.FreezeBrush(pal.BarTrack), VerticalAlignment = VerticalAlignment.Center };
             Border slFillBar = new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = Theme.FreezeBrush(pal.Accent), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
@@ -1393,7 +1398,7 @@ namespace CodexTray
             slGrid.Children.Add(slBgBar); slGrid.Children.Add(slFillBar); slGrid.Children.Add(slThumb); slTrack.Child = slGrid;
             sp.Children.Add(slTrack);
 
-            Grid bdRow = new Grid { Margin = new Thickness(0, 0, 0, 15), Cursor = Cursors.Hand, Background = Brushes.Transparent };
+            Grid bdRow = new Grid { Margin = new Thickness(0, 0, 0, 15), Cursor = Cursors.Hand, Background = Theme.FreezeBrush(Color.FromArgb(0x01, 0x00, 0x00, 0x00)) };
             bdRow.Children.Add(new TextBlock { Text = Loc.T("Тонкая рамка", "Thin border"), FontFamily = Theme.UiFont, FontSize = 11.4, Foreground = Theme.FreezeBrush(pal.ValueText), VerticalAlignment = VerticalAlignment.Center });
             Border swTrack = new Border { Width = 38, Height = 20, CornerRadius = new CornerRadius(10), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(2) };
             Ellipse swKnob = new Ellipse { Width = 16, Height = 16, Fill = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
@@ -1406,7 +1411,7 @@ namespace CodexTray
                 for (int i = 0; i < ids.Length; i++)
                 {
                     bool act = ids[i] == curStyle;
-                    presetBtns[i].Background = Theme.FreezeBrush(act ? Color.FromRgb(0x28, 0x2C, 0x36) : Colors.Transparent);
+                    presetBtns[i].Background = Theme.FreezeBrush(act ? (isLight ? Color.FromRgb(0xFF, 0xFF, 0xFF) : Color.FromRgb(0x28, 0x2C, 0x36)) : Color.FromArgb(0x01, 0x00, 0x00, 0x00));
                     TextBlock tb = presetBtns[i].Child as TextBlock;
                     if (tb != null) { tb.Foreground = Theme.FreezeBrush(act ? pal.ValueText : pal.MutedText); tb.FontWeight = act ? FontWeights.SemiBold : FontWeights.Normal; }
                 }
@@ -1439,7 +1444,7 @@ namespace CodexTray
             for (int i = 0; i < ids.Length; i++)
             {
                 string id = ids[i];
-                Border pb = new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(4, 5, 4, 5), Background = Brushes.Transparent, Cursor = Cursors.Hand, Child = new TextBlock { Text = names[i], FontFamily = Theme.UiFont, FontSize = 10.2, HorizontalAlignment = HorizontalAlignment.Center } };
+                Border pb = new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(4, 5, 4, 5), Background = Theme.FreezeBrush(Color.FromArgb(0x01, 0x00, 0x00, 0x00)), Cursor = Cursors.Hand, Child = new TextBlock { Text = names[i], FontFamily = Theme.UiFont, FontSize = 10.2, HorizontalAlignment = HorizontalAlignment.Center } };
                 pb.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; };
                 pb.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; curStyle = id; if (id == "custom" && curOpacity < 10) curOpacity = 70; refreshVisuals(); };
                 presetBtns[i] = pb; presetGrid.Children.Add(pb);

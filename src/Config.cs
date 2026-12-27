@@ -216,57 +216,65 @@ namespace CodexTray
             return cfg;
         }
 
+        private static readonly object _saveLock = new object();
+
         public void Save()
         {
-            try
+            lock (_saveLock)
             {
-                string path = GetConfigPath();
-                string dir = Path.GetDirectoryName(path);
-                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
-                    Directory.CreateDirectory(dir);
-
-                JavaScriptSerializer ser = new JavaScriptSerializer();
-                Dictionary<string, object> dict = new Dictionary<string, object>();
-                dict["Layout"] = Layout;
-                dict["DockSide"] = DockSide;
-                dict["IntervalMs"] = IntervalMs;
-                dict["GapPx"] = GapPx;
-                dict["HideInFullscreen"] = HideInFullscreen;
-                dict["ShowLabels"] = ShowLabels;
-                dict["PillStyle"] = GetEffectivePillStyle();
-                dict["PillCustomColor"] = PillCustomColor ?? "#1A1B24";
-                dict["PillCustomOpacity"] = PillCustomOpacity;
-                dict["PillShowBorder"] = PillShowBorder;
-                dict["Language"] = Language ?? "auto";
-                dict["HistorySize"] = HistorySize;
-                dict["SelectedThreadIds"] = SelectedThreadIds ?? new List<string>();
-                dict["Message"] = string.IsNullOrWhiteSpace(Message) ? "continue" : Message;
-                dict["BufferSec"] = BufferSec;
-                dict["AutoEnabled"] = AutoEnabled;
-                dict["OnlyOnLimit"] = OnlyOnLimit;
-                dict["SendMethod"] = SendMethod ?? "ui";
-                dict["OffsetFromRight"] = OffsetFromRight;
-                dict["OffsetFromBottom"] = OffsetFromBottom;
-                dict["Calibrated"] = Calibrated;
-
-                Dictionary<string, object> sh = new Dictionary<string, object>();
-                if (SentHistory != null)
+                try
                 {
-                    foreach (KeyValuePair<string, SentRecord> kv in SentHistory)
-                    {
-                        Dictionary<string, object> r = new Dictionary<string, object>();
-                        r["ResetEpoch"] = kv.Value.ResetEpoch;
-                        r["CompleteTs"] = kv.Value.CompleteTs;
-                        sh[kv.Key] = r;
-                    }
-                }
-                dict["SentHistory"] = sh;
+                    string path = GetConfigPath();
+                    string dir = Path.GetDirectoryName(path);
+                    if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                        Directory.CreateDirectory(dir);
 
-                string raw = ser.Serialize(dict);
-                File.WriteAllText(path, PrettyPrintJson(raw), new UTF8Encoding(false));
-            }
-            catch
-            {
+                    JavaScriptSerializer ser = new JavaScriptSerializer();
+                    Dictionary<string, object> dict = new Dictionary<string, object>();
+                    dict["Layout"] = Layout;
+                    dict["DockSide"] = DockSide;
+                    dict["IntervalMs"] = IntervalMs;
+                    dict["GapPx"] = GapPx;
+                    dict["HideInFullscreen"] = HideInFullscreen;
+                    dict["ShowLabels"] = ShowLabels;
+                    dict["PillStyle"] = GetEffectivePillStyle();
+                    dict["PillCustomColor"] = PillCustomColor ?? "#1A1B24";
+                    dict["PillCustomOpacity"] = PillCustomOpacity;
+                    dict["PillShowBorder"] = PillShowBorder;
+                    dict["Language"] = Language ?? "auto";
+                    dict["HistorySize"] = HistorySize;
+                    dict["SelectedThreadIds"] = SelectedThreadIds != null ? new List<string>(SelectedThreadIds) : new List<string>();
+                    dict["Message"] = string.IsNullOrWhiteSpace(Message) ? "continue" : Message;
+                    dict["BufferSec"] = BufferSec;
+                    dict["AutoEnabled"] = AutoEnabled;
+                    dict["OnlyOnLimit"] = OnlyOnLimit;
+                    dict["SendMethod"] = SendMethod ?? "ui";
+                    dict["OffsetFromRight"] = OffsetFromRight;
+                    dict["OffsetFromBottom"] = OffsetFromBottom;
+                    dict["Calibrated"] = Calibrated;
+
+                    Dictionary<string, object> sh = new Dictionary<string, object>();
+                    if (SentHistory != null)
+                    {
+                        foreach (KeyValuePair<string, SentRecord> kv in new Dictionary<string, SentRecord>(SentHistory))
+                        {
+                            Dictionary<string, object> r = new Dictionary<string, object>();
+                            r["ResetEpoch"] = kv.Value.ResetEpoch;
+                            r["CompleteTs"] = kv.Value.CompleteTs;
+                            sh[kv.Key] = r;
+                        }
+                    }
+                    dict["SentHistory"] = sh;
+
+                    string raw = ser.Serialize(dict);
+                    string tmp = path + ".tmp";
+                    File.WriteAllText(tmp, PrettyPrintJson(raw), new UTF8Encoding(false));
+                    if (File.Exists(path)) File.Replace(tmp, path, null);
+                    else File.Move(tmp, path);
+                }
+                catch
+                {
+                }
             }
         }
 

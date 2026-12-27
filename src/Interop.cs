@@ -624,6 +624,21 @@ namespace CodexTray
                 StringBuilder cls = new StringBuilder(128);
                 GetClassName(h, cls, cls.Capacity);
                 if (cls.ToString() != "Chrome_WidgetWin_1") return true;
+                try
+                {
+                    uint pid;
+                    GetWindowThreadProcessId(h, out pid);
+                    if (pid != 0)
+                    {
+                        using (Process proc = Process.GetProcessById((int)pid))
+                        {
+                            string pn = (proc.ProcessName ?? "").ToLowerInvariant();
+                            if (pn == "chrome" || pn == "msedge" || pn == "brave" || pn == "opera" || pn == "vivaldi" || pn == "firefox")
+                                return true;
+                        }
+                    }
+                }
+                catch { }
                 RECT r;
                 GetWindowRect(h, out r);
                 if (IsIconic(h) || (r.Width > 300 && r.Height > 300))
