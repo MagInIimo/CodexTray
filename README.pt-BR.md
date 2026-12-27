@@ -6,16 +6,20 @@
 
 Widget nativo leve de **monitoramento de limites e continuação automática** para **OpenAI Codex Desktop** no **Windows 10 / 11**, com estilo Fluent Design.
 
+<p align="center">
+  <img src="docs/demo.gif" alt="CodexTray demo" width="420" />
+</p>
+
 ![CodexTray (1 linha)](docs/widget_horizontal.png)
 
 ![Painel CodexTray](docs/popup_en.png)
 
 ## Recursos
 
-- **Limites do Codex ao vivo** (lidos diretamente de `~/.codex/sessions`): restante de 5 horas e semanal, gráfico de histórico e contagem regressiva exata.
-- **Continuação automática multi-chat:** escolha um ou vários chats (oculta subagentes), abre cada chat via `codex://threads/<id>`, verifica foco, envia sua mensagem após o reset e confirma o início do novo turno (inclui modo `CLI queue`).
-- **3 layouts na barra de tarefas** (1 linha, 2 linhas, Mini), posição *Esquerda* ou *Bandeja* (sem sobrepor o `TempTray`), cores personalizadas, ocultação automática em jogos fullscreen, tema claro/escuro, **EN/RU**, checagem de atualizações no GitHub e diálogo **♥ Apoiar projeto**.
-- Executável único de ~145 KB (`.NET Framework 4.8`), sem dependências e sem exigir administrador.
+- **Limites do Codex ao vivo** (lidos diretamente de `~/.codex/sessions`): restante de 5 horas e semanal, gráfico de histórico, contagem regressiva exata e ajuste automático para `0%` em `usage_limit_exceeded`.
+- **Continuação automática multi-chat:** botão global **`ON / OFF`** (mantém os limites ao vivo), varredura dos **60 logs** mais recentes (subagentes não escondem chats reais), lista limpa de 3 cartões com scrollbar fino e ícone vetorial, envio seguro **Enter-first** (suporta rascunhos e capturas sem clicar no botão de voz), confirmação no log e modo opcional `CLI queue`.
+- **Experiência nativa no Windows 10 / 11:** 3 layouts (1 linha, 2 linhas, Mini) com tooltip acima da pílula, fontes suaves `Ideal`, sincronização de posição com [`TempTray`](https://github.com/MagInIimo/TempTray), cores personalizadas, ocultação em jogos/vídeos fullscreen, compatibilidade com `Win+Shift+S`, tema claro/escuro, **EN/RU** pelo menu de clique direito, aviso `↑ Update` do GitHub e diálogo **♥ Apoiar projeto**.
+- Executável único de ~196 KB (`.NET Framework 4.8`), instalação por usuário em `%LOCALAPPDATA%\Programs\CodexTray\` sem exigir administrador e desinstalação em Configurações do Windows (`--uninstall`).
 
 ## Instalação
 

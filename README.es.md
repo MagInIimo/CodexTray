@@ -6,16 +6,20 @@
 
 Widget nativo ligero de **monitoreo de límites y continuación automática** para **OpenAI Codex Desktop** en **Windows 10 / 11**, con estilo Fluent Design.
 
+<p align="center">
+  <img src="docs/demo.gif" alt="CodexTray demo" width="420" />
+</p>
+
 ![CodexTray (1 fila)](docs/widget_horizontal.png)
 
 ![Panel CodexTray](docs/popup_en.png)
 
 ## Características
 
-- **Límites en vivo de Codex** (leídos directamente desde `~/.codex/sessions`): porcentaje restante de 5 horas y semanal, gráfico histórico y cuenta regresiva exacta hasta el reinicio.
-- **Continuación automática multichat:** selecciona uno o varios chats (oculta subagentes), abre cada chat afectado mediante `codex://threads/<id>`, verifica el foco de la ventana, envía tu mensaje tras el reinicio y confirma que comenzó un nuevo turno (también incluye modo `CLI queue`).
-- **3 diseños en la barra de tareas** (1 fila, 2 filas, Mini), posición *Izquierda* o *Bandeja* (evita superponerse con `TempTray`), colores personalizados, autoocultado en juegos a pantalla completa, tema claro/oscuro, **EN/RU**, actualizaciones desde GitHub y ventana **♥ Apoyar proyecto**.
-- Un solo archivo ejecutable de ~145 KB (`.NET Framework 4.8`), sin dependencias y sin permisos de administrador.
+- **Límites en vivo de Codex** (leídos directamente desde `~/.codex/sessions`): porcentaje restante de 5 horas y semanal, gráfico histórico, cuenta regresiva exacta hasta el reinicio y ajuste automático a `0%` ante `usage_limit_exceeded`.
+- **Continuación automática multichat:** interruptor global **`ON / OFF`** (mantiene los porcentajes en vivo), escaneo de los **60 registros** más recientes (los subagentes no ocultan chats reales), lista limpia de 3 tarjetas con scrollbar fino e icono vectorial, envío seguro **Enter-first** (compatible con borradores y capturas sin tocar el botón de voz), confirmación en el log y modo opcional `CLI queue`.
+- **Experiencia nativa en Windows 10 / 11:** 3 diseños (1 fila, 2 filas, Mini) con tooltip sobre la píldora, fuentes suaves `Ideal`, sincronización de posición con [`TempTray`](https://github.com/MagInIimo/TempTray), colores personalizados, ocultamiento en juegos/videos a pantalla completa, compatibilidad con `Win+Shift+S`, tema claro/oscuro, **EN/RU** desde el menú de clic derecho, aviso `↑ Update` de GitHub y diálogo **♥ Apoyar proyecto**.
+- Un solo ejecutable de ~196 KB (`.NET Framework 4.8`), instalación por usuario en `%LOCALAPPDATA%\Programs\CodexTray\` sin permisos de administrador y desinstalación desde Configuración de Windows (`--uninstall`).
 
 ## Instalación
 

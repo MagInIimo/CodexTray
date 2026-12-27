@@ -7,7 +7,7 @@
 Lightweight native **5-hour / weekly rate-limit monitor & auto-continue widget** for **OpenAI Codex Desktop** on **Windows 10 / 11**, styled to match Fluent Design.
 
 <p align="center">
-  <img src="docs/demo.gif" alt="CodexTray demo" width="480" />
+  <img src="docs/demo.gif" alt="CodexTray demo" width="420" />
 </p>
 
 ![CodexTray pill (single row)](docs/widget_horizontal.png)
@@ -23,30 +23,30 @@ Lightweight native **5-hour / weekly rate-limit monitor & auto-continue widget**
 - **Live Codex usage limits** (read directly from `~/.codex/sessions`):
   - **5-hour limit:** remaining `%`, color-coded progress bar, live history sparkline, and exact local reset time + countdown.
   - **Weekly limit:** remaining `%`, progress bar, and reset date/time.
+  - Snaps 5h remaining straight to `0%` on fresh `usage_limit_exceeded` events.
 - **Smart multi-chat auto-continue:**
-  - Pick **one or multiple Codex chats** via a clean scrollable checklist (automatically hides subagents and `Guardian review`).
-  - Sees live status per chat: *working*, *waiting 5h reset*, *long/weekly limit*, *completed*, *stopped*.
-  - Once the 5-hour window resets (plus a configurable safety buffer), automatically opens each affected chat via `codex://threads/<id>`, verifies window focus, sends your message (e.g. `continue` / `продолжай`), and checks the session log to confirm the new turn actually started.
-  - Never interrupts running chats, never spams duplicates, and pauses safely on weekly/long limits.
+  - Master **`ON / OFF`** pill toggle in the header (and RMB menu): disables all auto-continue actions while keeping `5h / 7d` limits and the chart live.
+  - Scans the **60 most recent** session logs (so subagents don't crowd out real chats), hiding subagents and `Guardian review`.
+  - Clean 3-row scrollable chat list with thin hover scrollbar, smooth `Ideal` text rendering, checkboxes, live status dots, and crisp vector open-in-Codex icons.
+  - Safe **Enter-first** sending: handles existing drafts and screenshot cards cleanly without clicking the Voice Chat button, verifies a new turn started in the log, and restores cursor/minimizes Codex back.
   - Optional **CLI queue** mode (`codex.exe queue --thread <id> --resume`) without touching the mouse.
 - **Native Windows 10 / 11 taskbar experience:**
-  - **3 pill layouts:** *1 row*, *2 rows*, *Mini (Compact)*.
-  - **Docking side toggle:** *Bottom-left* or *Near system tray* (automatically avoids overlapping `TempTray` if installed).
-  - Customizable pill background (*Transparent*, *Subtle glass*, *Dark*, *Light*, *Custom color + opacity*).
-  - Auto-switches Dark/Light theme, auto-hides in fullscreen games/videos, handles DPI scaling and `explorer.exe` restarts cleanly.
-  - Built-in click-safe hit-testing and close-race protection so clicks are never swallowed.
-  - Tiny footprint: ~145 KB standalone `.exe`, built on `.NET Framework 4.8`, zero dependencies, streaming log reader (skips huge base64 lines in raw bytes).
+  - **3 pill layouts:** *1 row*, *2 rows*, *Mini (Compact)* — with hover tooltip cleanly **above** the pill.
+  - **Tray docking + `TempTray` sync:** adjusts offset from the tray (`GapPx`) and stays docked cleanly beside [`TempTray`](https://github.com/MagInIimo/TempTray) via a shared anchor protocol with zero overlap.
+  - Customizable pill background (*Transparent*, *Subtle glass*, *Dark*, *Light*, *Custom color + opacity + thin border*).
+  - Auto-switches Dark/Light theme, hides instantaneously in fullscreen games/videos (`Win` / Start / Search stay fast), stays open during `Win+Shift+S` and screenshot overlays, handles DPI changes and `explorer.exe` restarts cleanly.
+  - Standalone ~196 KB `.exe` on `.NET Framework 4.8`, zero dependencies, streaming log reader (skips huge base64 lines in raw bytes).
 - **Extras:**
-  - **English / Russian** UI (auto-detected from Windows, live switchable in header or RMB menu).
-  - **GitHub update checker** (shows compact `↑ vX.Y.Z` button in the header when a newer release exists).
+  - **English / Russian** UI (auto-detected from Windows, switched via the **right-click menu → Language**).
+  - **GitHub update checker** (compact `↑ Update` pill in the header opening the latest release page).
   - **Support project** dialog (`♥`) with one-click copy for wallet addresses.
-  - **Launch at startup** toggle (clean `HKCU\Run`, respects Windows Settings → Startup).
+  - **Per-user installer & autostart:** installs to `%LOCALAPPDATA%\Programs\CodexTray\` without admin rights, adds a Start Menu shortcut and Windows Installed Apps uninstall entry (`--uninstall`), and toggles `HKCU\Run` startup cleanly.
 
 ## Installation
 
 1. Download **`CodexTray.exe`** from [Releases](https://github.com/MagInIimo/CodexTray/releases/latest).
-2. Run **`CodexTray.exe`** (no administrator rights required!).
-3. Left-click the taskbar pill to select chat(s) and adjust your message or delay (composer box position is detected automatically on any screen/DPI).
+2. Run **`CodexTray.exe`** (no administrator rights required; re-running updates your installed copy automatically).
+3. Left-click the taskbar pill to choose chat(s) and adjust your message or delay (composer box is detected automatically on any screen/DPI).
 
 ## Build from source
 
