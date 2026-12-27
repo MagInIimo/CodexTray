@@ -56,10 +56,10 @@ namespace CodexTray
             GapPx = 6;
             HideInFullscreen = true;
             ShowLabels = true;
-            PillStyle = "subtle";
+            PillStyle = "transparent";
             PillCustomColor = "#1A1B24";
             PillCustomOpacity = 78;
-            PillShowBorder = true;
+            PillShowBorder = false;
             Language = "auto";
             HistorySize = 60;
 

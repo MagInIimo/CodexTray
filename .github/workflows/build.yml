@@ -1,0 +1,50 @@
+name: Build CodexTray
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build CodexTray.exe (windows-latest)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build CodexTray.exe via build.ps1
+        shell: pwsh
+        run: |
+          & .\build.ps1
+          if (-not (Test-Path .\dist\CodexTray.exe)) {
+            throw "dist\CodexTray.exe was not generated"
+          }
+
+      - name: Compute SHA-256 and print summary
+        shell: pwsh
+        run: |
+          $exe = '.\dist\CodexTray.exe'
+          $info = (Get-Item $exe).VersionInfo
+          $sha = (Get-FileHash $exe -Algorithm SHA256).Hash
+          Write-Host "Version: $($info.FileVersion)"
+          Write-Host "Size: $((Get-Item $exe).Length) bytes"
+          Write-Host "SHA-256: $sha"
+          "### Build Summary" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          "- File: ``CodexTray.exe`` ($((Get-Item $exe).Length) bytes)" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          "- Version: ``$($info.FileVersion)``" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          "- SHA-256: ``$sha``" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+      - name: Upload CodexTray.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CodexTray-unsigned
+          path: dist/CodexTray.exe
+          if-no-files-found: error

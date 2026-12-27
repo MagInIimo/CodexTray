@@ -170,7 +170,7 @@ namespace CodexTray
             WidgetLayoutMode mode = _config.GetLayoutMode();
             double h = mode == WidgetLayoutMode.Horizontal ? 38 : 40;
             if (mode == WidgetLayoutMode.Horizontal)
-                return new Size(_config.ShowLabels ? 174 : 132, h);
+                return new Size(_config.ShowLabels ? 168 : 134, h);
             if (mode == WidgetLayoutMode.Compact)
                 return new Size(64, h);
             return new Size(_config.ShowLabels ? 96 : 74, h);
@@ -235,17 +235,6 @@ namespace CodexTray
             });
 
             menu.Items.Add(MakeSeparator());
-            AddMenuItem(menu, Loc.T("Позиция: Слева внизу", "Dock: Bottom-left"), _config.IsDockLeft(), delegate
-            {
-                _config.DockSide = "left"; _config.Save();
-                if (DockSideChanged != null) DockSideChanged();
-            });
-            AddMenuItem(menu, Loc.T("Позиция: У трея (рядом с TempTray)", "Dock: Near tray"), !_config.IsDockLeft(), delegate
-            {
-                _config.DockSide = "tray"; _config.Save();
-                if (DockSideChanged != null) DockSideChanged();
-            });
-
             AddMenuItem(menu, Loc.T("Настроить фон и цвет…", "Customize background…"), false, delegate
             {
                 if (ColorDialogRequested != null) ColorDialogRequested();
@@ -406,22 +395,24 @@ namespace CodexTray
             if (_popupOpen)
             {
                 bg = _palette.PillActiveBg;
-                bd = _palette.Accent;
+                bd = Color.FromArgb(0x70, _palette.Accent.R, _palette.Accent.G, _palette.Accent.B);
                 showBorder = true;
             }
             else if (_hovered)
             {
-                if (style == "transparent") bg = _palette.PillHoverBg;
+                bg = (style == "transparent") ? _palette.PillHoverBg : bg;
                 bd = _palette.PillHoverBorder;
                 showBorder = true;
             }
-            else if (alert)
+            else if (!showBorder)
             {
-                // Subtle clean tinted border instead of a loud solid orange outline
+                bd = Colors.Transparent;
+            }
+            else if (alert && style != "transparent")
+            {
                 bd = _snapshot.WeeklyBlocked
-                    ? Color.FromArgb(0x70, 0xF8, 0x71, 0x71)
-                    : Color.FromArgb(0x55, 0xF5, 0x9E, 0x0B);
-                showBorder = (style != "transparent");
+                    ? Color.FromArgb(0x60, 0xF8, 0x71, 0x71)
+                    : Color.FromArgb(0x48, 0xF5, 0x9E, 0x0B);
             }
 
             _pillBorder.Background = Theme.FreezeBrush(bg);
@@ -437,7 +428,7 @@ namespace CodexTray
             long secsLeft = (_snapshot.EffectiveResetEpoch.HasValue && _snapshot.EffectiveResetEpoch.Value > now)
                 ? (_snapshot.EffectiveResetEpoch.Value - now) : 0;
             string cd = _snapshot.HasRateLimits && _snapshot.EffectiveResetEpoch.HasValue
-                ? Theme.FormatCompactCountdown(secsLeft) : "—";
+                ? CodexMonitor.EpochToLocal(_snapshot.EffectiveResetEpoch.Value).ToString("HH:mm") : "—";
             string key = string.Format("{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}|{8}",
                 _config.GetLayoutMode(), _config.ShowLabels, _isLight, Loc.IsRu,
                 _snapshot.HasRateLimits, rem5, rem7, cd,
@@ -464,7 +455,7 @@ namespace CodexTray
             string pct5 = has ? (Math.Round(rem5).ToString("0") + "%") : "—%";
             long now = CodexMonitor.NowEpoch();
             string cd = (has && snap.EffectiveResetEpoch.HasValue)
-                ? Theme.FormatCompactCountdown(Math.Max(0, snap.EffectiveResetEpoch.Value - now)) : "—";
+                ? CodexMonitor.EpochToLocal(snap.EffectiveResetEpoch.Value).ToString("HH:mm") : "—";
             string pct7 = has ? (Math.Round(snap.RemainingWeeklyPct).ToString("0") + "%") : "—%";
 
             // Use dark text if pill style is explicitly "light"

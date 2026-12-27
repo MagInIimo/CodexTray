@@ -193,6 +193,7 @@ namespace CodexTray
         private bool _sending;
         private bool _calibrating;
         private bool _shuttingDown;
+        private int _pollingFlag;
         private string _codexExe;
         private IntPtr _fgHook;
         private Interop.WinEventDelegate _fgHookProc;
@@ -357,7 +358,7 @@ namespace CodexTray
         private void ShowColorDialog()
         {
             ClosePopup();
-            PopupWindow.ShowPillStyleDialog(_config, Interop.IsSystemLightTheme(), delegate
+            PopupWindow.ShowPillStyleDialog(_config, _lastSnapshot, Interop.IsSystemLightTheme(), delegate
             {
                 _widget.ApplyConfigChanges();
             });
@@ -365,8 +366,24 @@ namespace CodexTray
 
         private void DoPoll(bool forceRescan)
         {
+            // Run log scanning off the UI thread so the popup & taskbar never hitch!
+            if (Interlocked.CompareExchange(ref _pollingFlag, 1, 0) != 0) return;
             _lastPollUtc = DateTime.UtcNow;
-            CodexSnapshot snap = _monitor.Poll(_config, forceRescan);
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    CodexSnapshot snap = _monitor.Poll(_config, forceRescan);
+                    if (_shuttingDown) return;
+                    _widget.Dispatcher.BeginInvoke(new Action(delegate { ApplyPollSnapshot(snap); }));
+                }
+                catch { }
+                finally { Interlocked.Exchange(ref _pollingFlag, 0); }
+            });
+        }
+
+        private void ApplyPollSnapshot(CodexSnapshot snap)
+        {
             _lastSnapshot = snap;
             _widget.UpdateSnapshot(snap);
             if (_popup.IsVisible) _popup.UpdateSnapshot(snap);
@@ -625,16 +642,8 @@ namespace CodexTray
             int pxW = (int)Math.Round(dip.Width * scale);
             int pxH = (int)Math.Round(dip.Height * scale);
             int gap = (int)Math.Round(_config.GapPx * scale);
-            int x;
-            if (_config.IsDockLeft())
-            {
-                x = tbRect.Left + gap + 6;
-            }
-            else
-            {
-                int rightAnchor = Interop.FindTempTrayLeftIfOverlapping(tbRect, trayRect.Left);
-                x = rightAnchor - pxW - gap;
-            }
+            int rightAnchor = Interop.FindTempTrayLeftIfOverlapping(tbRect, trayRect.Left);
+            int x = rightAnchor - pxW - gap;
             int y = tbRect.Top + (tbRect.Height - pxH) / 2;
 
             bool moved = (x != _lastX || y != _lastY || pxW != _lastW || pxH != _lastH);
@@ -661,7 +670,7 @@ namespace CodexTray
             double tbRightDip = tbRect.Right / scale;
             double tbTopDip = tbRect.Top / scale;
 
-            double left = _config.IsDockLeft() ? (tbLeftDip + 2) : (tbRightDip - pw - 8);
+            double left = tbRightDip - pw - 8;
             if (left + pw > tbRightDip - 4) left = tbRightDip - pw - 4;
             if (left < tbLeftDip + 2) left = tbLeftDip + 2;
 

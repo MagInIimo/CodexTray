@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -606,7 +607,7 @@ namespace CodexTray
             actCard.Child = actSp;
             _root.Children.Add(actCard);
 
-            // --- FOOTER BAR ---
+            // --- FOOTER BAR (clean, symmetrical — no Left/Tray toggle) ---
             Grid f1 = new Grid { Margin = new Thickness(0, 0, 0, 6) };
             f1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             f1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -624,52 +625,40 @@ namespace CodexTray
             Grid.SetColumn(laySeg, 0);
             f1.Children.Add(laySeg);
 
-            Border dockSeg = new Border { CornerRadius = new CornerRadius(8), Background = Theme.FreezeBrush(_palette.CardBg), BorderBrush = Theme.FreezeBrush(_palette.CardBorder), BorderThickness = new Thickness(1), Padding = new Thickness(2) };
-            StackPanel dockSp = new StackPanel { Orientation = Orientation.Horizontal };
-            _dockLeftPill = MakeSegPill(Loc.T("Слева", "Left"), delegate { _config.DockSide = "left"; _config.Save(); UpdateToggleHighlights(); if (DockSideChanged != null) DockSideChanged(); });
-            _dockTrayPill = MakeSegPill(Loc.T("Трей", "Tray"), delegate { _config.DockSide = "tray"; _config.Save(); UpdateToggleHighlights(); if (DockSideChanged != null) DockSideChanged(); });
-            dockSp.Children.Add(_dockLeftPill);
-            dockSp.Children.Add(_dockTrayPill);
-            dockSeg.Child = dockSp;
-            Grid.SetColumn(dockSeg, 1);
-            f1.Children.Add(dockSeg);
-            _root.Children.Add(f1);
-
-            Grid f2 = new Grid();
-            f2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            f2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            f2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            TextBlock bgTxt = new TextBlock { Text = Loc.T("🎨 Фон", "🎨 Style"), FontFamily = Theme.UiFont, FontSize = 10.6, Foreground = Theme.FreezeBrush(_palette.ValueText) };
-            Border bgBtn = MakePillButton(bgTxt, _palette.CardBg, _palette.CardBorder, new Thickness(11, 5, 11, 5), delegate
+            TextBlock bgTxt = new TextBlock { Text = Loc.T("🎨  Фон виджета", "🎨  Pill style"), FontFamily = Theme.UiFont, FontSize = 10.3, Foreground = Theme.FreezeBrush(_palette.ValueText) };
+            Border bgBtn = MakePillButton(bgTxt, _palette.CardBg, _palette.CardBorder, new Thickness(12, 5, 12, 5), delegate
             {
                 if (ColorDialogRequested != null) ColorDialogRequested();
             });
-            bgBtn.Margin = new Thickness(0, 0, 6, 0);
-            Grid.SetColumn(bgBtn, 0);
-            f2.Children.Add(bgBtn);
+            Grid.SetColumn(bgBtn, 1);
+            f1.Children.Add(bgBtn);
+            _root.Children.Add(f1);
+
+            Grid f2 = new Grid();
+            f2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            f2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             StackPanel autoSp = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
             _autostartDot = new Ellipse { Width = 6.5, Height = 6.5, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
             _autostartText = new TextBlock { Text = Loc.T("Автозапуск", "Autostart"), FontFamily = Theme.UiFont, FontSize = 10.6, Foreground = Theme.FreezeBrush(_palette.ValueText) };
             autoSp.Children.Add(_autostartDot);
             autoSp.Children.Add(_autostartText);
-            _autostartBtn = MakePillButton(autoSp, _palette.CardBg, _palette.CardBorder, new Thickness(12, 5, 12, 5), delegate
+            _autostartBtn = MakePillButton(autoSp, _palette.CardBg, _palette.CardBorder, new Thickness(12, 6, 12, 6), delegate
             {
                 Interop.SetAutostart(!Interop.IsAutostartEnabled());
                 UpdateToggleHighlights();
                 if (SettingsChanged != null) SettingsChanged();
             });
             _autostartBtn.Margin = new Thickness(0, 0, 6, 0);
-            Grid.SetColumn(_autostartBtn, 1);
+            Grid.SetColumn(_autostartBtn, 0);
             f2.Children.Add(_autostartBtn);
 
             TextBlock exitTxt = new TextBlock { Text = Loc.T("Выход", "Exit"), FontFamily = Theme.UiFont, FontSize = 10.6, Foreground = Theme.FreezeBrush(_palette.ValueText) };
-            Border exitBtn = MakePillButton(exitTxt, _palette.CardBg, _palette.CardBorder, new Thickness(14, 5, 14, 5), delegate
+            Border exitBtn = MakePillButton(exitTxt, _palette.CardBg, _palette.CardBorder, new Thickness(18, 6, 18, 6), delegate
             {
                 if (ExitRequested != null) ExitRequested();
             });
-            Grid.SetColumn(exitBtn, 2);
+            Grid.SetColumn(exitBtn, 1);
             f2.Children.Add(exitBtn);
             _root.Children.Add(f2);
 
@@ -1245,7 +1234,7 @@ namespace CodexTray
 
                 TextBlock lbl = new TextBlock { Text = Loc.T("Копировать", "Copy"), FontFamily = Theme.UiFont, FontSize = 10.2, Foreground = Theme.FreezeBrush(pal.ValueText) };
                 Border btn = new Border { CornerRadius = new CornerRadius(6), Background = Theme.FreezeBrush(pal.ButtonBg), BorderBrush = Theme.FreezeBrush(pal.CardBorder), BorderThickness = new Thickness(1), Padding = new Thickness(9, 3, 9, 3), Child = lbl, Cursor = Cursors.Hand };
-                btn.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
+                btn.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
                 {
                     e.Handled = true;
                     Interop.SetClipboardText(addr);
@@ -1270,121 +1259,390 @@ namespace CodexTray
                 Padding = pad, Cursor = Cursors.Hand,
                 Child = new TextBlock { Text = text, FontFamily = Theme.UiFont, FontSize = 10.5, Foreground = Theme.FreezeBrush(accent ? Colors.White : pal.ValueText) }
             };
+            b.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; };
             b.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; if (onClick != null) onClick(); };
             return b;
         }
 
-        public static void ShowPillStyleDialog(AppConfig cfg, bool isLight, Action onChanged)
+        public static void ShowPillStyleDialog(AppConfig cfg, CodexSnapshot snap, bool isLight, Action onLivePreview)
         {
             Palette pal = Palette.Create(isLight);
+            string origStyle = cfg.GetEffectivePillStyle();
+            string origColor = cfg.PillCustomColor ?? "#1A1B24";
+            int origOpacity = cfg.PillCustomOpacity;
+            bool origBorder = cfg.PillShowBorder;
+
+            string curStyle = origStyle;
+            string curColor = origColor;
+            int curOpacity = origOpacity;
+            bool curBorder = origBorder;
+
             Window dlg = new Window
             {
-                Title = Loc.T("Фон виджета", "Widget style"),
-                Width = 360, SizeToContent = SizeToContent.Height,
+                Title = Loc.T("Фон виджета", "Widget background"),
+                Width = 408, SizeToContent = SizeToContent.Height,
                 WindowStyle = WindowStyle.None, AllowsTransparency = true,
                 Background = Brushes.Transparent,
                 WindowStartupLocation = WindowStartupLocation.CenterScreen,
-                ResizeMode = ResizeMode.NoResize, Topmost = true
+                ResizeMode = ResizeMode.NoResize, Topmost = true,
+                UseLayoutRounding = true, SnapsToDevicePixels = true
             };
 
             Border outer = new Border
             {
-                Margin = new Thickness(12), CornerRadius = new CornerRadius(12),
+                Margin = new Thickness(14), CornerRadius = new CornerRadius(14),
                 Background = Theme.FreezeBrush(pal.PopupBg),
                 BorderBrush = Theme.FreezeBrush(pal.PopupBorder),
                 BorderThickness = new Thickness(1),
-                Padding = new Thickness(16, 14, 16, 14),
-                Effect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 4, Opacity = isLight ? 0.22 : 0.55, Color = Colors.Black }
+                Padding = new Thickness(18, 15, 18, 16),
+                Effect = new DropShadowEffect { BlurRadius = 22, ShadowDepth = 4, Opacity = isLight ? 0.24 : 0.62, Color = Colors.Black }
             };
             StackPanel sp = new StackPanel();
 
-            Grid hdr = new Grid { Margin = new Thickness(0, 0, 0, 10) };
-            hdr.Children.Add(new TextBlock { Text = Loc.T("🎨 Фон виджета", "🎨 Widget background"), FontFamily = Theme.DisplayFont, FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Theme.FreezeBrush(pal.ValueText), VerticalAlignment = VerticalAlignment.Center });
-            Border xBtn = MakeWalletBtn("✕", pal, false, new Thickness(7, 2, 7, 2), delegate { dlg.Close(); });
+            // Header
+            Grid hdr = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+            hdr.Children.Add(new TextBlock
+            {
+                Text = Loc.T("Фон виджета", "Widget background"),
+                FontFamily = Theme.DisplayFont, FontSize = 15, FontWeight = FontWeights.SemiBold,
+                Foreground = Theme.FreezeBrush(pal.ValueText), VerticalAlignment = VerticalAlignment.Center
+            });
+            Border xBtn = MakeWalletBtn("✕", pal, false, new Thickness(8, 3, 8, 3), delegate { dlg.Tag = "cancel"; dlg.Close(); });
             xBtn.HorizontalAlignment = HorizontalAlignment.Right;
             hdr.Children.Add(xBtn);
             sp.Children.Add(hdr);
 
+            // Live taskbar pill preview strip
+            Border strip = new Border
+            {
+                CornerRadius = new CornerRadius(10),
+                Background = Theme.FreezeBrush(isLight ? Color.FromRgb(0xE8, 0xEC, 0xF3) : Color.FromRgb(0x0E, 0x10, 0x15)),
+                BorderBrush = Theme.FreezeBrush(pal.CardBorder),
+                BorderThickness = new Thickness(1),
+                Height = 70, Margin = new Thickness(0, 0, 0, 12)
+            };
+            Grid prevHost = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            Border prevPill = new Border
+            {
+                CornerRadius = new CornerRadius(9),
+                Height = 38, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                Child = prevHost
+            };
+            strip.Child = prevPill;
+            sp.Children.Add(strip);
+
+            // Compact preset pills (no window reopen!)
             string[] ids = { "transparent", "subtle", "dark", "light", "custom" };
             string[] names = {
-                Loc.T("Прозрачный", "Transparent"),
-                Loc.T("Лёгкий (как Windows)", "Subtle glass"),
-                Loc.T("Тёмный", "Dark"),
-                Loc.T("Светлый", "Light"),
-                Loc.T("Свой цвет", "Custom color")
+                Loc.T("Прозр.", "Clear"),
+                Loc.T("Стекло", "Glass"),
+                Loc.T("Тёмн.", "Dark"),
+                Loc.T("Светл.", "Light"),
+                Loc.T("Свой", "Custom")
+            };
+            Border presetWrap = new Border
+            {
+                CornerRadius = new CornerRadius(9),
+                Background = Theme.FreezeBrush(pal.CardAltBg),
+                BorderBrush = Theme.FreezeBrush(pal.CardBorder),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(2), Margin = new Thickness(0, 0, 0, 12)
+            };
+            UniformGrid presetGrid = new UniformGrid { Columns = 5 };
+            Border[] presetBtns = new Border[ids.Length];
+            presetWrap.Child = presetGrid;
+            sp.Children.Add(presetWrap);
+
+            // Color label + HEX pill
+            Grid colHdr = new Grid { Margin = new Thickness(0, 0, 0, 7) };
+            colHdr.Children.Add(new TextBlock
+            {
+                Text = Loc.T("ЦВЕТ", "COLOR"),
+                FontFamily = Theme.UiFont, FontSize = 9.5, FontWeight = FontWeights.SemiBold,
+                Foreground = Theme.FreezeBrush(pal.MutedText), VerticalAlignment = VerticalAlignment.Center
+            });
+            Border hexBadge = new Border
+            {
+                CornerRadius = new CornerRadius(99),
+                Background = Theme.FreezeBrush(pal.CardBg),
+                BorderBrush = Theme.FreezeBrush(pal.CardBorder),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(7, 2, 9, 2),
+                HorizontalAlignment = HorizontalAlignment.Right
+            };
+            StackPanel hexSp = new StackPanel { Orientation = Orientation.Horizontal };
+            Border hexDot = new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(3), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
+            TextBlock hexTxt = new TextBlock { Text = curColor, FontFamily = Theme.MonoFont, FontSize = 10.2, Foreground = Theme.FreezeBrush(pal.ValueText), VerticalAlignment = VerticalAlignment.Center };
+            hexSp.Children.Add(hexDot);
+            hexSp.Children.Add(hexTxt);
+            hexBadge.Child = hexSp;
+            colHdr.Children.Add(hexBadge);
+            sp.Children.Add(colHdr);
+
+            // 8 rounded swatches
+            string[] swatches = { "#0E1015", "#1F222C", "#334155", "#1D4ED8", "#0D9488", "#7C3AED", "#BE123C", "#F1F5F9" };
+            UniformGrid swGrid = new UniformGrid { Columns = 8, Margin = new Thickness(0, 0, 0, 14) };
+            Border[] swRings = new Border[swatches.Length];
+            for (int i = 0; i < swatches.Length; i++)
+            {
+                string hex = swatches[i];
+                Color sc; AppConfig.TryParseHexRgb(hex, out sc);
+                Border innerSw = new Border
+                {
+                    Width = 28, Height = 28, CornerRadius = new CornerRadius(7),
+                    Background = Theme.FreezeBrush(sc),
+                    BorderBrush = Theme.FreezeBrush(Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF)),
+                    BorderThickness = new Thickness(1)
+                };
+                Border ring = new Border
+                {
+                    Padding = new Thickness(2), CornerRadius = new CornerRadius(9),
+                    BorderThickness = new Thickness(2), BorderBrush = Brushes.Transparent,
+                    HorizontalAlignment = HorizontalAlignment.Center, Cursor = Cursors.Hand,
+                    Child = innerSw
+                };
+                swRings[i] = ring;
+                swGrid.Children.Add(ring);
+            }
+            sp.Children.Add(swGrid);
+
+            // Custom sleek opacity slider (zero default white WPF look!)
+            Grid opHdr = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+            opHdr.Children.Add(new TextBlock
+            {
+                Text = Loc.T("Непрозрачность", "Opacity"),
+                FontFamily = Theme.UiFont, FontSize = 11, Foreground = Theme.FreezeBrush(pal.MutedText)
+            });
+            TextBlock opVal = new TextBlock
+            {
+                Text = curOpacity + "%",
+                FontFamily = Theme.UiFont, FontSize = 11, FontWeight = FontWeights.SemiBold,
+                Foreground = Theme.FreezeBrush(pal.ValueText), HorizontalAlignment = HorizontalAlignment.Right
+            };
+            opHdr.Children.Add(opVal);
+            sp.Children.Add(opHdr);
+
+            Border slTrack = new Border
+            {
+                Height = 20, Background = Brushes.Transparent, Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 0, 12)
+            };
+            Grid slGrid = new Grid();
+            Border slBgBar = new Border
+            {
+                Height = 4, CornerRadius = new CornerRadius(2),
+                Background = Theme.FreezeBrush(pal.BarTrack), VerticalAlignment = VerticalAlignment.Center
+            };
+            Border slFillBar = new Border
+            {
+                Height = 4, CornerRadius = new CornerRadius(2),
+                Background = Theme.FreezeBrush(pal.Accent), HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Ellipse slThumb = new Ellipse
+            {
+                Width = 14, Height = 14, Fill = Brushes.White,
+                Stroke = Theme.FreezeBrush(pal.Accent), StrokeThickness = 2,
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center
+            };
+            slGrid.Children.Add(slBgBar);
+            slGrid.Children.Add(slFillBar);
+            slGrid.Children.Add(slThumb);
+            slTrack.Child = slGrid;
+            sp.Children.Add(slTrack);
+
+            // Sleek toggle switch: Thin border
+            Grid bdRow = new Grid { Margin = new Thickness(0, 0, 0, 15), Cursor = Cursors.Hand, Background = Brushes.Transparent };
+            bdRow.Children.Add(new TextBlock
+            {
+                Text = Loc.T("Тонкая рамка", "Thin border"),
+                FontFamily = Theme.UiFont, FontSize = 11.4, Foreground = Theme.FreezeBrush(pal.ValueText),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            Border swTrack = new Border
+            {
+                Width = 38, Height = 20, CornerRadius = new CornerRadius(10),
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
+                Padding = new Thickness(2)
+            };
+            Ellipse swKnob = new Ellipse { Width = 16, Height = 16, Fill = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
+            swTrack.Child = swKnob;
+            bdRow.Children.Add(swTrack);
+            sp.Children.Add(bdRow);
+
+            // Helper: update all visuals in-place (instant, zero disk I/O, zero reopen!)
+            Action refreshVisuals = delegate
+            {
+                cfg.PillStyle = curStyle;
+                cfg.PillCustomColor = curColor;
+                cfg.PillCustomOpacity = curOpacity;
+                cfg.PillShowBorder = curBorder;
+
+                for (int i = 0; i < ids.Length; i++)
+                {
+                    bool act = ids[i] == curStyle;
+                    presetBtns[i].Background = Theme.FreezeBrush(act ? pal.ButtonActiveBg : Colors.Transparent);
+                    TextBlock tb = presetBtns[i].Child as TextBlock;
+                    if (tb != null)
+                    {
+                        tb.Foreground = Theme.FreezeBrush(act ? pal.ValueText : pal.MutedText);
+                        tb.FontWeight = act ? FontWeights.SemiBold : FontWeights.Normal;
+                    }
+                }
+
+                Color hexC; AppConfig.TryParseHexRgb(curColor, out hexC);
+                hexDot.Background = Theme.FreezeBrush(hexC);
+                hexTxt.Text = curColor.ToUpperInvariant();
+                for (int i = 0; i < swatches.Length; i++)
+                {
+                    bool eq = string.Equals(swatches[i], curColor, StringComparison.OrdinalIgnoreCase) && curStyle == "custom";
+                    swRings[i].BorderBrush = Theme.FreezeBrush(eq ? pal.Accent : Colors.Transparent);
+                }
+
+                opVal.Text = curOpacity + "%";
+                double totalW = slGrid.ActualWidth > 20 ? slGrid.ActualWidth : 344;
+                double frac = Math.Max(0, Math.Min(1.0, curOpacity / 100.0));
+                slFillBar.Width = totalW * frac;
+                slThumb.Margin = new Thickness(Math.Max(0, Math.Min(totalW - 14, totalW * frac - 7)), 0, 0, 0);
+
+                swTrack.Background = Theme.FreezeBrush(curBorder ? pal.Accent : pal.BarTrack);
+                swKnob.HorizontalAlignment = curBorder ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+
+                // Update live pill preview
+                Color pbg = Colors.Transparent;
+                Color pbd = Colors.Transparent;
+                if (curStyle == "subtle")
+                {
+                    pbg = isLight ? Color.FromArgb(0x88, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF);
+                    pbd = isLight ? Color.FromArgb(0x20, 0x00, 0x00, 0x00) : Color.FromArgb(0x1E, 0xFF, 0xFF, 0xFF);
+                }
+                else if (curStyle == "dark")
+                {
+                    pbg = Color.FromArgb(0xD8, 0x16, 0x18, 0x20);
+                    pbd = Color.FromArgb(0x2A, 0xFF, 0xFF, 0xFF);
+                }
+                else if (curStyle == "light")
+                {
+                    pbg = Color.FromArgb(0xE8, 0xF8, 0xFA, 0xFC);
+                    pbd = Color.FromArgb(0x2A, 0x00, 0x00, 0x00);
+                }
+                else if (curStyle == "custom")
+                {
+                    byte a = (byte)Math.Max(0, Math.Min(255, (curOpacity * 255) / 100));
+                    pbg = Color.FromArgb(a, hexC.R, hexC.G, hexC.B);
+                    pbd = Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF);
+                }
+                bool sb = curBorder && curStyle != "transparent";
+                prevPill.Background = Theme.FreezeBrush(pbg);
+                prevPill.BorderBrush = Theme.FreezeBrush(sb ? pbd : Colors.Transparent);
+                prevPill.BorderThickness = new Thickness(sb ? 1 : 0);
+                WidgetWindow.PopulateContent(prevHost, snap ?? new CodexSnapshot(), cfg, pal);
+
+                if (onLivePreview != null) onLivePreview();
             };
 
             for (int i = 0; i < ids.Length; i++)
             {
                 string id = ids[i];
-                bool active = cfg.GetEffectivePillStyle() == id;
-                Border row = new Border
+                Border pb = new Border
                 {
-                    CornerRadius = new CornerRadius(7),
-                    Background = Theme.FreezeBrush(active ? pal.CardSelectedBg : pal.CardBg),
-                    BorderBrush = Theme.FreezeBrush(active ? pal.Accent : pal.CardBorder),
-                    BorderThickness = new Thickness(1),
-                    Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 0, 0, 5), Cursor = Cursors.Hand,
-                    Child = new TextBlock { Text = (active ? "●  " : "○  ") + names[i], FontFamily = Theme.UiFont, FontSize = 11.2, Foreground = Theme.FreezeBrush(pal.ValueText) }
+                    CornerRadius = new CornerRadius(7), Padding = new Thickness(4, 5, 4, 5),
+                    Background = Brushes.Transparent, Cursor = Cursors.Hand,
+                    Child = new TextBlock { Text = names[i], FontFamily = Theme.UiFont, FontSize = 10.2, HorizontalAlignment = HorizontalAlignment.Center }
                 };
-                row.MouseLeftButtonUp += delegate
+                pb.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; };
+                pb.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
                 {
-                    cfg.PillStyle = id; cfg.Save();
-                    if (onChanged != null) onChanged();
-                    dlg.Close();
-                    ShowPillStyleDialog(cfg, isLight, onChanged);
+                    e.Handled = true;
+                    curStyle = id;
+                    if (id == "custom" && curOpacity < 10) curOpacity = 70;
+                    refreshVisuals();
                 };
-                sp.Children.Add(row);
+                presetBtns[i] = pb;
+                presetGrid.Children.Add(pb);
             }
 
-            StackPanel swRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 6) };
-            string[] swatches = { "#1A1B24", "#0F172A", "#2E1065", "#064E3B", "#450A0A", "#FFFFFF" };
             for (int i = 0; i < swatches.Length; i++)
             {
                 string hex = swatches[i];
-                Color c; AppConfig.TryParseHexRgb(hex, out c);
-                Border sw = new Border
+                swRings[i].MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; };
+                swRings[i].MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
                 {
-                    Width = 24, Height = 24, CornerRadius = new CornerRadius(6),
-                    Background = Theme.FreezeBrush(c),
-                    BorderBrush = Theme.FreezeBrush(hex == cfg.PillCustomColor ? pal.Accent : pal.CardBorder),
-                    BorderThickness = new Thickness(hex == cfg.PillCustomColor ? 2 : 1),
-                    Margin = new Thickness(0, 0, 6, 0), Cursor = Cursors.Hand
+                    e.Handled = true;
+                    curColor = hex;
+                    curStyle = "custom";
+                    if (curOpacity < 10) curOpacity = 70;
+                    refreshVisuals();
                 };
-                sw.MouseLeftButtonUp += delegate
-                {
-                    cfg.PillCustomColor = hex; cfg.PillStyle = "custom"; cfg.Save();
-                    if (onChanged != null) onChanged();
-                };
-                swRow.Children.Add(sw);
             }
-            sp.Children.Add(swRow);
 
-            Grid opRow = new Grid { Margin = new Thickness(0, 2, 0, 2) };
-            opRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            opRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            opRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
-            opRow.Children.Add(new TextBlock { Text = Loc.T("Плотность:", "Opacity:"), FontFamily = Theme.UiFont, FontSize = 10.5, Foreground = Theme.FreezeBrush(pal.MutedText), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
-            Slider sl = new Slider { Minimum = 0, Maximum = 100, Value = cfg.PillCustomOpacity, VerticalAlignment = VerticalAlignment.Center };
-            TextBlock opLbl = new TextBlock { Text = cfg.PillCustomOpacity + "%", FontFamily = Theme.UiFont, FontSize = 10.2, Foreground = Theme.FreezeBrush(pal.ValueText), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
-            sl.ValueChanged += delegate
+            bool draggingSlider = false;
+            Action<MouseEventArgs> updateFromMouse = delegate(MouseEventArgs e)
             {
-                cfg.PillCustomOpacity = (int)Math.Round(sl.Value);
-                opLbl.Text = cfg.PillCustomOpacity + "%";
-                if (cfg.GetEffectivePillStyle() == "custom") { cfg.Save(); if (onChanged != null) onChanged(); }
+                double w = slGrid.ActualWidth > 20 ? slGrid.ActualWidth : 344;
+                double px = e.GetPosition(slGrid).X;
+                int pct = (int)Math.Round(Math.Max(0, Math.Min(1.0, px / w)) * 100);
+                if (pct != curOpacity || curStyle != "custom")
+                {
+                    curOpacity = pct;
+                    curStyle = "custom";
+                    refreshVisuals();
+                }
             };
-            Grid.SetColumn(sl, 1); opRow.Children.Add(sl);
-            Grid.SetColumn(opLbl, 2); opRow.Children.Add(opLbl);
-            sp.Children.Add(opRow);
+            slTrack.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
+            {
+                e.Handled = true; draggingSlider = true; slTrack.CaptureMouse(); updateFromMouse(e);
+            };
+            slTrack.MouseMove += delegate(object s, MouseEventArgs e)
+            {
+                if (draggingSlider) updateFromMouse(e);
+            };
+            slTrack.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
+            {
+                if (draggingSlider) { draggingSlider = false; slTrack.ReleaseMouseCapture(); updateFromMouse(e); }
+            };
+
+            bdRow.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; };
+            bdRow.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
+            {
+                e.Handled = true;
+                curBorder = !curBorder;
+                refreshVisuals();
+            };
+
+            // Bottom Cancel / Save buttons
+            UniformGrid btnRow = new UniformGrid { Columns = 2 };
+            Border cancelBtn = MakeWalletBtn(Loc.T("Отмена", "Cancel"), pal, false, new Thickness(0, 7, 0, 7), delegate { dlg.Tag = "cancel"; dlg.Close(); });
+            ((TextBlock)cancelBtn.Child).HorizontalAlignment = HorizontalAlignment.Center;
+            cancelBtn.Margin = new Thickness(0, 0, 6, 0);
+            Border saveBtn = MakeWalletBtn(Loc.T("Сохранить", "Save"), pal, true, new Thickness(0, 7, 0, 7), delegate { dlg.Tag = "save"; dlg.Close(); });
+            ((TextBlock)saveBtn.Child).HorizontalAlignment = HorizontalAlignment.Center;
+            saveBtn.Margin = new Thickness(6, 0, 0, 0);
+            btnRow.Children.Add(cancelBtn);
+            btnRow.Children.Add(saveBtn);
+            sp.Children.Add(btnRow);
 
             outer.Child = sp;
             dlg.Content = outer;
-            dlg.KeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Escape) dlg.Close(); };
+            dlg.Loaded += delegate { refreshVisuals(); };
+            dlg.KeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Escape) { dlg.Tag = "cancel"; dlg.Close(); } };
             dlg.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
             {
-                if (e.ButtonState == MouseButtonState.Pressed) { try { dlg.DragMove(); } catch { } }
+                if (e.ButtonState == MouseButtonState.Pressed && !draggingSlider) { try { dlg.DragMove(); } catch { } }
             };
             dlg.ShowDialog();
+
+            if (Convert.ToString(dlg.Tag) == "save")
+            {
+                cfg.Save();
+            }
+            else
+            {
+                cfg.PillStyle = origStyle;
+                cfg.PillCustomColor = origColor;
+                cfg.PillCustomOpacity = origOpacity;
+                cfg.PillShowBorder = origBorder;
+                if (onLivePreview != null) onLivePreview();
+            }
         }
     }
 }
