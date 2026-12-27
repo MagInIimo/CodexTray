@@ -274,6 +274,7 @@ namespace CodexTray
             _popup.LayoutChanged += delegate { _widget.ApplyConfigChanges(); PositionWidget(true); PositionPopup(); };
             _popup.SettingsChanged += delegate { _widget.ApplyConfigChanges(); PositionWidget(false); };
             _popup.RefreshThreadsRequested += delegate { DoPoll(true); };
+            _popup.SelectCodexFolderRequested += ShowSelectCodexFolder;
             _popup.ContinueNowRequested += delegate { TriggerManualSend(); };
             _popup.SupportRequested += ShowSupport;
             _popup.ColorDialogRequested += ShowColorDialog;
@@ -430,6 +431,7 @@ namespace CodexTray
             w.SettingsChanged += delegate { if (_popup.IsVisible) _popup.UpdateSnapshot(_lastSnapshot); PositionWidget(false); };
             w.LanguageChanged += OnLanguageChanged;
             w.SupportRequested += ShowSupport;
+            w.SelectCodexFolderRequested += ShowSelectCodexFolder;
             w.ColorDialogRequested += ShowColorDialog;
             w.ContinueNowRequested += delegate { TriggerManualSend(); };
             w.TaskbarRecreated += delegate { _hookedTbTid = 0; EnsureTaskbarHooks(); PositionWidget(true); };
@@ -451,6 +453,29 @@ namespace CodexTray
         {
             ClosePopup();
             PopupWindow.ShowSupportDialog(Interop.IsSystemLightTheme());
+        }
+
+        private void ShowSelectCodexFolder()
+        {
+            ClosePopup();
+            try
+            {
+                using (System.Windows.Forms.FolderBrowserDialog dlg = new System.Windows.Forms.FolderBrowserDialog())
+                {
+                    dlg.Description = Loc.T(
+                        "Выберите папку данных Codex (например, .codex, E:\\Codex или E:\\Codex\\home)",
+                        "Select your Codex data folder (e.g. .codex, E:\\Codex, or E:\\Codex\\home)");
+                    if (!string.IsNullOrWhiteSpace(_config.CodexHomePath) && Directory.Exists(_config.CodexHomePath))
+                        dlg.SelectedPath = _config.CodexHomePath;
+                    if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK && !string.IsNullOrWhiteSpace(dlg.SelectedPath))
+                    {
+                        _config.CodexHomePath = CodexMonitor.NormalizeCodexHome(dlg.SelectedPath);
+                        _config.Save();
+                        DoPoll(true);
+                    }
+                }
+            }
+            catch { }
         }
 
         private void ShowColorDialog()

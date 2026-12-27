@@ -2,6 +2,13 @@
 
 All notable changes to **CodexTray** from `v1.0.0` onward. Downloads are available on the [releases page](https://github.com/MagInIimo/CodexTray/releases).
 
+## v1.0.12 — 2026-12-28
+
+- **Automatic Codex folder discovery:** checks `CODEX_HOME` (`Process / User / Machine`), `%USERPROFILE%\.codex`, and if no logs are found, scans all fixed drives for moved/portable layouts including `E:\Codex\home`, `E:\Codex\home\.codex`, `E:\.codex`, `E:\*\.codex`, and `E:\Users\*\.codex`.
+- **Manual folder picker:** added a **Choose Codex folder…** button directly in the empty chat list and a **Codex folder → Choose manually… / Auto-detect** menu item in the right-click menu. Selecting a parent folder like `E:\Codex` automatically resolves nested `home` / `.codex` directories and isolates the chosen folder from stale default logs.
+- **Broader log parsing:** reads `archived_sessions` alongside `sessions`, matches all `*.jsonl` files (not only `rollout-*.jsonl`), accepts `rate_limits` even without a `timestamp` field (falls back to file write time), and shows chats even when `session_index.jsonl` is missing (uses the first user message or project name + date).
+- **Honest empty status UI:** displays `No data` / `No logs` (instead of placeholder `Plus plan` / green `Codex • Live`) when no Codex logs exist yet, with a clear reason in both the popup and tooltip.
+
 ## v1.0.11 — 2026-12-27
 
 - **Tooltip above the pill:** hovering the taskbar widget now opens the tooltip cleanly above it (`PlacementMode.Top`, `-6 px` offset, `450 ms` delay) with smooth `Ideal` text, matching TempTray.

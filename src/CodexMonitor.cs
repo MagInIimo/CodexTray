@@ -52,6 +52,8 @@ namespace CodexTray
         public long? EffectiveResetEpoch { get; set; }
         public bool AnySelectedWorking { get; set; }
         public bool AnySelectedLimit5h { get; set; }
+        public string ActiveCodexHome { get; set; }
+        public string EmptyReason { get; set; } // "", "no_folder", "no_sessions", "no_limits"
         public List<ThreadInfo> Threads { get; set; }
         public float[] Remaining5hHistory { get; set; }
         public float[] Used5hHistory { get; set; }
@@ -99,6 +101,7 @@ namespace CodexTray
             public string LastCompleteErrCode;
             public string LastAbortedTs;
             public string LastUserMsgTs;
+            public string FirstUserText;
             public double? Used5h;
             public long? Reset5h;
             public double? Used7d;
@@ -114,8 +117,7 @@ namespace CodexTray
             public bool IsSubagent;
         }
 
-        private readonly string _sessionsDir;
-        private readonly string _indexPath;
+        private readonly string _defaultCodexHome;
         private readonly object _pollLock = new object();
         private readonly Dictionary<string, RolloutCacheEntry> _rolloutCache = new Dictionary<string, RolloutCacheEntry>();
         private readonly Dictionary<string, MetaCacheEntry> _metaCache = new Dictionary<string, MetaCacheEntry>();
@@ -123,8 +125,10 @@ namespace CodexTray
         private readonly List<float> _usedHistory = new List<float>();
         private readonly JavaScriptSerializer _ser = new JavaScriptSerializer();
         private DateTime _lastListScanUtc = DateTime.MinValue;
-        private DateTime _lastIndexMtimeUtc = DateTime.MinValue;
-        private long _lastIndexSize = -1;
+        private string _lastIndexSig = "";
+        private string _lastConfiguredHome = null;
+        private List<string> _cachedHomes = new List<string>();
+        private bool _anySessionsDirFound;
         private List<FileInfo> _cachedFiles = new List<FileInfo>();
         private Dictionary<string, string> _cachedNames = new Dictionary<string, string>();
         private readonly byte[] _readBuf = new byte[32768];
@@ -136,10 +140,204 @@ namespace CodexTray
         public CodexMonitor()
         {
             string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            string codexHome = Path.Combine(home, ".codex");
-            _sessionsDir = Path.Combine(codexHome, "sessions");
-            _indexPath = Path.Combine(codexHome, "session_index.jsonl");
+            _defaultCodexHome = Path.Combine(home, ".codex");
             _ser.MaxJsonLength = 8 * 1024 * 1024;
+        }
+
+        public static string NormalizeCodexHome(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return "";
+            try
+            {
+                string p = Path.GetFullPath(path.Trim().Trim('"')).TrimEnd('\\', '/');
+                string leaf = Path.GetFileName(p);
+                if (string.Equals(leaf, "sessions", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(leaf, "archived_sessions", StringComparison.OrdinalIgnoreCase))
+                {
+                    string parent = Path.GetDirectoryName(p);
+                    if (!string.IsNullOrEmpty(parent)) return parent;
+                }
+                if (!HasCodexLayout(p))
+                {
+                    string[] nested = {
+                        Path.Combine(p, ".codex"),
+                        Path.Combine(p, "home"),
+                        Path.Combine(p, "home", ".codex")
+                    };
+                    for (int i = 0; i < nested.Length; i++)
+                    {
+                        if (HasCodexLayout(nested[i])) return nested[i];
+                    }
+                }
+                return p;
+            }
+            catch { return path.Trim().Trim('"'); }
+        }
+
+        private static bool HasCodexLayout(string dir)
+        {
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return false;
+            return Directory.Exists(Path.Combine(dir, "sessions")) ||
+                   Directory.Exists(Path.Combine(dir, "archived_sessions")) ||
+                   File.Exists(Path.Combine(dir, "session_index.jsonl"));
+        }
+
+        private static bool HasAnySessionFile(string dir)
+        {
+            try
+            {
+                string sDir = Path.Combine(dir, "sessions");
+                if (Directory.Exists(sDir))
+                {
+                    foreach (string f in Directory.EnumerateFiles(sDir, "*.jsonl", SearchOption.AllDirectories))
+                        return true;
+                }
+                string aDir = Path.Combine(dir, "archived_sessions");
+                if (Directory.Exists(aDir))
+                {
+                    foreach (string f in Directory.EnumerateFiles(aDir, "*.jsonl", SearchOption.AllDirectories))
+                        return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static void AddUniqueDir(List<string> list, HashSet<string> seen, string raw)
+        {
+            string norm = NormalizeCodexHome(raw);
+            if (string.IsNullOrEmpty(norm) || !Directory.Exists(norm)) return;
+            if (seen.Add(norm)) list.Add(norm);
+        }
+
+        private List<string> ResolveCodexHomes(AppConfig cfg, out bool anySessionsDir)
+        {
+            List<string> candidates = new List<string>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            // 1. User-selected folder (highest priority & exclusive when valid so stale default logs never mix in)
+            if (cfg != null && !string.IsNullOrWhiteSpace(cfg.CodexHomePath))
+            {
+                AddUniqueDir(candidates, seen, cfg.CodexHomePath);
+                if (candidates.Count > 0)
+                {
+                    anySessionsDir = false;
+                    for (int i = 0; i < candidates.Count; i++)
+                    {
+                        if (Directory.Exists(Path.Combine(candidates[i], "sessions")) ||
+                            Directory.Exists(Path.Combine(candidates[i], "archived_sessions")))
+                            anySessionsDir = true;
+                    }
+                    return candidates;
+                }
+            }
+
+            // 2. CODEX_HOME environment variable (Process / User / Machine)
+            AddUniqueDir(candidates, seen, Environment.GetEnvironmentVariable("CODEX_HOME", EnvironmentVariableTarget.Process));
+            AddUniqueDir(candidates, seen, Environment.GetEnvironmentVariable("CODEX_HOME", EnvironmentVariableTarget.User));
+            AddUniqueDir(candidates, seen, Environment.GetEnvironmentVariable("CODEX_HOME", EnvironmentVariableTarget.Machine));
+
+            // 3. Default %USERPROFILE%\.codex
+            AddUniqueDir(candidates, seen, _defaultCodexHome);
+
+            // Fast path: if any primary location already has session logs, use it without scanning other drives
+            bool hasLogs = false;
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                if (HasAnySessionFile(candidates[i])) { hasLogs = true; break; }
+            }
+
+            // 4. Auto-discover moved Codex folders on other fixed drives (e.g., E:\.codex, E:\Dev\.codex, E:\Users\Name\.codex)
+            if (!hasLogs)
+            {
+                try
+                {
+                    DriveInfo[] drives = DriveInfo.GetDrives();
+                    for (int d = 0; d < drives.Length; d++)
+                    {
+                        DriveInfo di = drives[d];
+                        if (!di.IsReady || di.DriveType != DriveType.Fixed) continue;
+                        string root = di.RootDirectory.FullName;
+
+                        string[] direct = {
+                            Path.Combine(root, ".codex"),
+                            Path.Combine(root, "codex"),
+                            Path.Combine(root, "codex", "home"),
+                            Path.Combine(root, "codex", "home", ".codex"),
+                            Path.Combine(root, "codex", ".codex"),
+                            Path.Combine(root, "CodexHome")
+                        };
+                        for (int k = 0; k < direct.Length; k++)
+                        {
+                            if (HasCodexLayout(direct[k])) AddUniqueDir(candidates, seen, direct[k]);
+                        }
+
+                        // 1-level shallow scan (e.g., E:\AI\.codex, E:\Work\codex) + E:\Users\*\.codex
+                        try
+                        {
+                            string[] topDirs = Directory.GetDirectories(root);
+                            for (int t = 0; t < topDirs.Length; t++)
+                            {
+                                string td = topDirs[t];
+                                string name = Path.GetFileName(td);
+                                if (string.IsNullOrEmpty(name)) continue;
+                                if (string.Equals(name, "$RECYCLE.BIN", StringComparison.OrdinalIgnoreCase) ||
+                                    string.Equals(name, "System Volume Information", StringComparison.OrdinalIgnoreCase) ||
+                                    string.Equals(name, "Windows", StringComparison.OrdinalIgnoreCase) ||
+                                    string.Equals(name, "Program Files", StringComparison.OrdinalIgnoreCase) ||
+                                    string.Equals(name, "Program Files (x86)", StringComparison.OrdinalIgnoreCase) ||
+                                    string.Equals(name, "ProgramData", StringComparison.OrdinalIgnoreCase))
+                                    continue;
+
+                                string dot = Path.Combine(td, ".codex");
+                                if (HasCodexLayout(dot)) AddUniqueDir(candidates, seen, dot);
+
+                                string subCodex = Path.Combine(td, "codex");
+                                if (HasCodexLayout(subCodex)) AddUniqueDir(candidates, seen, subCodex);
+
+                                string subHome = Path.Combine(td, "home");
+                                if (HasCodexLayout(subHome)) AddUniqueDir(candidates, seen, subHome);
+
+                                string subHomeDot = Path.Combine(subHome, ".codex");
+                                if (HasCodexLayout(subHomeDot)) AddUniqueDir(candidates, seen, subHomeDot);
+
+                                if (string.Equals(name, "Users", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    try
+                                    {
+                                        string[] users = Directory.GetDirectories(td);
+                                        for (int u = 0; u < users.Length; u++)
+                                        {
+                                            string uDot = Path.Combine(users[u], ".codex");
+                                            if (HasCodexLayout(uDot)) AddUniqueDir(candidates, seen, uDot);
+                                        }
+                                    }
+                                    catch { }
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                catch { }
+            }
+
+            anySessionsDir = false;
+            List<string> active = new List<string>();
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                string c = candidates[i];
+                if (Directory.Exists(Path.Combine(c, "sessions")) || Directory.Exists(Path.Combine(c, "archived_sessions")))
+                {
+                    anySessionsDir = true;
+                    active.Add(c);
+                }
+                else if (File.Exists(Path.Combine(c, "session_index.jsonl")))
+                {
+                    active.Add(c);
+                }
+            }
+            return active;
         }
 
         public static long NowEpoch()
@@ -171,15 +369,26 @@ namespace CodexTray
             CodexSnapshot snap = new CodexSnapshot();
             long now = NowEpoch();
 
-            if (forceRescanFiles || (DateTime.UtcNow - _lastListScanUtc).TotalSeconds >= 30.0 || _cachedFiles.Count == 0)
+            string cfgHome = (cfg != null && cfg.CodexHomePath != null) ? cfg.CodexHomePath.Trim() : "";
+            double rescanSec = _cachedFiles.Count == 0 ? 15.0 : 30.0;
+            if (forceRescanFiles || _lastConfiguredHome != cfgHome ||
+                (DateTime.UtcNow - _lastListScanUtc).TotalSeconds >= rescanSec)
             {
                 _lastListScanUtc = DateTime.UtcNow;
-                RefreshSessionNamesIfChanged();
-                _cachedFiles = FindRecentRollouts(60);
+                _lastConfiguredHome = cfgHome;
+                _cachedHomes = ResolveCodexHomes(cfg, out _anySessionsDirFound);
+                RefreshSessionNamesIfChanged(_cachedHomes);
+                _cachedFiles = FindRecentRollouts(_cachedHomes, 60);
             }
 
+            if (_cachedHomes.Count > 0)
+                snap.ActiveCodexHome = _cachedHomes[0];
+
             if (_cachedFiles.Count == 0)
+            {
+                snap.EmptyReason = _anySessionsDirFound ? "no_sessions" : "no_folder";
                 return snap;
+            }
 
             DateTime? freshestRlTs = null;
             double? freshUsed5 = null;
@@ -196,7 +405,7 @@ namespace CodexTray
                 MetaCacheEntry meta = GetMeta(path);
                 bool needRl = i < 12;
                 if (meta.IsSubagent && !needRl) continue;
-                RolloutCacheEntry entry = UpdateRolloutCache(path, needRl || i < 25);
+                RolloutCacheEntry entry = UpdateRolloutCache(path, needRl || i < 25, fi.LastWriteTimeUtc);
 
                 if (entry.LastRlTs.HasValue && (entry.Used5h.HasValue || entry.Used7d.HasValue))
                 {
@@ -223,7 +432,14 @@ namespace CodexTray
 
                 string title;
                 if (!_cachedNames.TryGetValue(tid, out title) || string.IsNullOrWhiteSpace(title))
-                    continue;
+                {
+                    if (!string.IsNullOrWhiteSpace(entry.FirstUserText))
+                        title = entry.FirstUserText;
+                    else if (!string.IsNullOrEmpty(meta.Cwd))
+                        title = Path.GetFileName(meta.Cwd.TrimEnd('\\', '/')) + " · " + fi.LastWriteTimeUtc.ToLocalTime().ToString("dd.MM");
+                    else
+                        title = "Chat " + tid.Substring(0, Math.Min(6, tid.Length));
+                }
                 if (title == "Guardian review") continue;
 
                 DateTime? startedDt = ParseIsoUtc(entry.LastStartedTs);
@@ -339,6 +555,8 @@ namespace CodexTray
             snap.Used5hHistory = _usedHistory.ToArray();
 
             snap.EffectiveResetEpoch = selLimitReset.HasValue ? selLimitReset : snap.Reset5hEpoch;
+            if (!snap.HasRateLimits)
+                snap.EmptyReason = _cachedFiles.Count == 0 ? (_anySessionsDirFound ? "no_sessions" : "no_folder") : "no_limits";
             return snap;
         }
 
@@ -358,7 +576,7 @@ namespace CodexTray
             lock (_pollLock)
             {
                 if (ti == null || string.IsNullOrEmpty(ti.FilePath)) return ti;
-                RolloutCacheEntry entry = UpdateRolloutCache(ti.FilePath, true);
+                RolloutCacheEntry entry = UpdateRolloutCache(ti.FilePath, true, File.GetLastWriteTimeUtc(ti.FilePath));
                 DateTime? startedDt = ParseIsoUtc(entry.LastStartedTs);
                 DateTime? completeDt = ParseIsoUtc(entry.LastCompleteTs);
                 DateTime? abortedDt = ParseIsoUtc(entry.LastAbortedTs);
@@ -381,66 +599,99 @@ namespace CodexTray
             }
         }
 
-        private List<FileInfo> FindRecentRollouts(int limit)
+        private List<FileInfo> FindRecentRollouts(List<string> homes, int limit)
         {
             List<FileInfo> list = new List<FileInfo>();
-            if (!Directory.Exists(_sessionsDir)) return list;
-            try
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (homes == null) return list;
+            for (int h = 0; h < homes.Count; h++)
             {
-                string[] files = Directory.GetFiles(_sessionsDir, "rollout-*.jsonl", SearchOption.AllDirectories);
-                for (int i = 0; i < files.Length; i++)
+                string[] subDirs = {
+                    Path.Combine(homes[h], "sessions"),
+                    Path.Combine(homes[h], "archived_sessions")
+                };
+                for (int s = 0; s < subDirs.Length; s++)
                 {
-                    try { list.Add(new FileInfo(files[i])); } catch { }
-                }
-                list.Sort(delegate(FileInfo a, FileInfo b) { return b.LastWriteTimeUtc.CompareTo(a.LastWriteTimeUtc); });
-                if (list.Count > limit) list.RemoveRange(limit, list.Count - limit);
-            }
-            catch { }
-            return list;
-        }
-
-        private void RefreshSessionNamesIfChanged()
-        {
-            if (!File.Exists(_indexPath)) return;
-            try
-            {
-                FileInfo fi = new FileInfo(_indexPath);
-                if (fi.LastWriteTimeUtc == _lastIndexMtimeUtc && fi.Length == _lastIndexSize)
-                    return;
-                _lastIndexMtimeUtc = fi.LastWriteTimeUtc;
-                _lastIndexSize = fi.Length;
-                _cachedNames = ReadSessionNames();
-            }
-            catch { }
-        }
-
-        private Dictionary<string, string> ReadSessionNames()
-        {
-            Dictionary<string, string> names = new Dictionary<string, string>();
-            if (!File.Exists(_indexPath)) return names;
-            try
-            {
-                string[] lines = File.ReadAllLines(_indexPath, Encoding.UTF8);
-                for (int i = 0; i < lines.Length; i++)
-                {
-                    string line = lines[i];
-                    if (string.IsNullOrWhiteSpace(line)) continue;
+                    if (!Directory.Exists(subDirs[s])) continue;
                     try
                     {
-                        Dictionary<string, object> obj = _ser.Deserialize<Dictionary<string, object>>(line);
-                        if (obj == null) continue;
-                        if (obj.ContainsKey("id") && obj.ContainsKey("thread_name"))
+                        string[] files = Directory.GetFiles(subDirs[s], "*.jsonl", SearchOption.AllDirectories);
+                        for (int i = 0; i < files.Length; i++)
                         {
-                            string id = Convert.ToString(obj["id"]);
-                            string nm = Convert.ToString(obj["thread_name"]);
-                            if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(nm))
-                                names[id] = nm;
+                            string fp = files[i];
+                            if (string.Equals(Path.GetFileName(fp), "session_index.jsonl", StringComparison.OrdinalIgnoreCase))
+                                continue;
+                            if (!seen.Add(fp)) continue;
+                            try { list.Add(new FileInfo(fp)); } catch { }
                         }
                     }
                     catch { }
                 }
             }
-            catch { }
+            list.Sort(delegate(FileInfo a, FileInfo b) { return b.LastWriteTimeUtc.CompareTo(a.LastWriteTimeUtc); });
+            if (list.Count > limit) list.RemoveRange(limit, list.Count - limit);
+            return list;
+        }
+
+        private void RefreshSessionNamesIfChanged(List<string> homes)
+        {
+            StringBuilder sig = new StringBuilder();
+            if (homes != null)
+            {
+                for (int h = 0; h < homes.Count; h++)
+                {
+                    string ip = Path.Combine(homes[h], "session_index.jsonl");
+                    sig.Append(ip).Append('|');
+                    if (File.Exists(ip))
+                    {
+                        try
+                        {
+                            FileInfo fi = new FileInfo(ip);
+                            sig.Append(fi.LastWriteTimeUtc.Ticks).Append(':').Append(fi.Length);
+                        }
+                        catch { }
+                    }
+                    sig.Append(';');
+                }
+            }
+            string s = sig.ToString();
+            if (s == _lastIndexSig) return;
+            _lastIndexSig = s;
+            _cachedNames = ReadSessionNames(homes);
+        }
+
+        private Dictionary<string, string> ReadSessionNames(List<string> homes)
+        {
+            Dictionary<string, string> names = new Dictionary<string, string>();
+            if (homes == null) return names;
+            for (int h = 0; h < homes.Count; h++)
+            {
+                string indexPath = Path.Combine(homes[h], "session_index.jsonl");
+                if (!File.Exists(indexPath)) continue;
+                try
+                {
+                    string[] lines = File.ReadAllLines(indexPath, Encoding.UTF8);
+                    for (int i = 0; i < lines.Length; i++)
+                    {
+                        string line = lines[i];
+                        if (string.IsNullOrWhiteSpace(line)) continue;
+                        try
+                        {
+                            Dictionary<string, object> obj = _ser.Deserialize<Dictionary<string, object>>(line);
+                            if (obj == null) continue;
+                            if (obj.ContainsKey("id") && obj.ContainsKey("thread_name"))
+                            {
+                                string id = Convert.ToString(obj["id"]);
+                                string nm = Convert.ToString(obj["thread_name"]);
+                                if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(nm))
+                                    names[id] = nm;
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                catch { }
+            }
             return names;
         }
 
@@ -509,7 +760,7 @@ namespace CodexTray
         private static readonly byte[] K_USERMSG = Encoding.ASCII.GetBytes("\"user_message\"");
         private static readonly byte[] K_RATELIM = Encoding.ASCII.GetBytes("\"rate_limits\"");
 
-        private RolloutCacheEntry UpdateRolloutCache(string path, bool forceCheck)
+        private RolloutCacheEntry UpdateRolloutCache(string path, bool forceCheck, DateTime fallbackUtc)
         {
             RolloutCacheEntry entry;
             if (!_rolloutCache.TryGetValue(path, out entry))
@@ -568,7 +819,7 @@ namespace CodexTray
                                              ContainsBytes(buf, segStart, segLen, K_USERMSG) ||
                                              ContainsBytes(buf, segStart, segLen, K_RATELIM)))
                                         {
-                                            ProcessEventLine(Encoding.UTF8.GetString(buf, segStart, segLen), entry);
+                                            ProcessEventLine(Encoding.UTF8.GetString(buf, segStart, segLen), entry, fallbackUtc);
                                         }
                                     }
                                     else if (_lineBuf.Length + segLen <= 262144)
@@ -583,7 +834,7 @@ namespace CodexTray
                                              ContainsBytes(lb, 0, lLen, K_USERMSG) ||
                                              ContainsBytes(lb, 0, lLen, K_RATELIM)))
                                         {
-                                            ProcessEventLine(Encoding.UTF8.GetString(lb, 0, lLen), entry);
+                                            ProcessEventLine(Encoding.UTF8.GetString(lb, 0, lLen), entry, fallbackUtc);
                                         }
                                     }
                                 }
@@ -619,7 +870,7 @@ namespace CodexTray
             return entry;
         }
 
-        private void ProcessEventLine(string line, RolloutCacheEntry entry)
+        private void ProcessEventLine(string line, RolloutCacheEntry entry, DateTime fallbackUtc)
         {
             try
             {
@@ -660,8 +911,8 @@ namespace CodexTray
                     }
                     if (rl.ContainsKey("plan_type") && rl["plan_type"] != null)
                         entry.PlanType = Convert.ToString(rl["plan_type"]);
-                    if (hasData && rlDt.HasValue)
-                        entry.LastRlTs = rlDt;
+                    if (hasData)
+                        entry.LastRlTs = rlDt.HasValue ? rlDt : fallbackUtc;
                 }
 
                 if (type == "event_msg" && pl.ContainsKey("type"))
@@ -692,6 +943,12 @@ namespace CodexTray
                     else if (pt == "user_message")
                     {
                         entry.LastUserMsgTs = ts;
+                        if (string.IsNullOrEmpty(entry.FirstUserText) && pl.ContainsKey("message") && pl["message"] != null)
+                        {
+                            string msg = Convert.ToString(pl["message"]).Replace('\r', ' ').Replace('\n', ' ').Trim();
+                            if (msg.Length > 0)
+                                entry.FirstUserText = msg.Length > 64 ? msg.Substring(0, 64) + "…" : msg;
+                        }
                     }
                 }
             }

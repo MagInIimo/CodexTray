@@ -33,9 +33,9 @@
 
 | Platform | Runtime | File | Size |
 |---|---|---|---|
-| Windows 10 / 11 (x64) | `.NET Framework 4.8` (built-in) | [CodexTray.exe](https://github.com/MagInIimo/CodexTray/releases/download/v1.0.11/CodexTray.exe) | ~196 KB |
+| Windows 10 / 11 (x64) | `.NET Framework 4.8` (built-in) | [CodexTray.exe](https://github.com/MagInIimo/CodexTray/releases/download/v1.0.12/CodexTray.exe) | ~204 KB |
 
-Version **1.0.11**, see the [changelog](CHANGELOG.md). Run **`CodexTray.exe`** — no administrator rights required; re-running updates your installed copy automatically. All versions are on the [releases page](https://github.com/MagInIimo/CodexTray/releases).
+Version **1.0.12**, see the [changelog](CHANGELOG.md). Run **`CodexTray.exe`** — no administrator rights required; re-running updates your installed copy automatically. All versions are on the [releases page](https://github.com/MagInIimo/CodexTray/releases).
 
 ## Good to know
 

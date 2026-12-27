@@ -43,6 +43,7 @@ namespace CodexTray
         public bool AutoEnabled { get; set; }
         public bool OnlyOnLimit { get; set; }
         public string SendMethod { get; set; } // "ui" or "cli"
+        public string CodexHomePath { get; set; } // "" = auto-detect
         public int OffsetFromRight { get; set; }
         public int OffsetFromBottom { get; set; }
         public bool Calibrated { get; set; }
@@ -69,6 +70,7 @@ namespace CodexTray
             AutoEnabled = true;
             OnlyOnLimit = true;
             SendMethod = "ui";
+            CodexHomePath = "";
             OffsetFromRight = 360;
             OffsetFromBottom = 89;
             Calibrated = false;
@@ -183,6 +185,8 @@ namespace CodexTray
                     string m = Convert.ToString(dict["SendMethod"]).ToLowerInvariant();
                     cfg.SendMethod = (m == "cli") ? "cli" : "ui";
                 }
+                if (dict.ContainsKey("CodexHomePath") && dict["CodexHomePath"] != null)
+                    cfg.CodexHomePath = Convert.ToString(dict["CodexHomePath"]).Trim();
                 if (dict.ContainsKey("OffsetFromRight") && dict["OffsetFromRight"] != null)
                     cfg.OffsetFromRight = Clamp(Convert.ToInt32(dict["OffsetFromRight"]), 20, 2000);
                 if (dict.ContainsKey("OffsetFromBottom") && dict["OffsetFromBottom"] != null)
@@ -249,6 +253,7 @@ namespace CodexTray
                     dict["AutoEnabled"] = AutoEnabled;
                     dict["OnlyOnLimit"] = OnlyOnLimit;
                     dict["SendMethod"] = SendMethod ?? "ui";
+                    dict["CodexHomePath"] = CodexHomePath ?? "";
                     dict["OffsetFromRight"] = OffsetFromRight;
                     dict["OffsetFromBottom"] = OffsetFromBottom;
                     dict["Calibrated"] = Calibrated;

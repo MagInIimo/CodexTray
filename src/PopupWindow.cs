@@ -75,6 +75,7 @@ namespace CodexTray
         public event Action LayoutChanged;
         public event Action SettingsChanged;
         public event Action RefreshThreadsRequested;
+        public event Action SelectCodexFolderRequested;
         public event Action ContinueNowRequested;
         public event Action SupportRequested;
         public event Action ColorDialogRequested;
@@ -1110,7 +1111,17 @@ namespace CodexTray
             long now = CodexMonitor.NowEpoch();
 
             // Status pill
-            if (!_config.AutoEnabled)
+            if (!_snapshot.HasRateLimits && _snapshot.Threads.Count == 0)
+            {
+                _statusDot.Fill = Theme.FreezeBrush(_palette.MutedText);
+                _statusBadgeText.Text = Loc.T("Нет логов", "No logs");
+            }
+            else if (!_snapshot.HasRateLimits)
+            {
+                _statusDot.Fill = Theme.FreezeBrush(Color.FromRgb(0xFB, 0xBF, 0x24));
+                _statusBadgeText.Text = Loc.T("Ожидание", "Waiting");
+            }
+            else if (!_config.AutoEnabled)
             {
                 _statusDot.Fill = Theme.FreezeBrush(_palette.MutedText);
                 _statusBadgeText.Text = Loc.T("Авто выкл", "Auto off");
@@ -1136,9 +1147,16 @@ namespace CodexTray
                 _statusBadgeText.Text = "Codex • Live";
             }
 
-            string plan = string.IsNullOrEmpty(_snapshot.PlanType) ? "Plus" :
-                (char.ToUpper(_snapshot.PlanType[0]) + _snapshot.PlanType.Substring(1));
-            _planText.Text = Loc.T("План " + plan, plan + " plan");
+            if (string.IsNullOrEmpty(_snapshot.PlanType) && !_snapshot.HasRateLimits)
+            {
+                _planText.Text = Loc.T("Нет данных", "No data");
+            }
+            else
+            {
+                string plan = string.IsNullOrEmpty(_snapshot.PlanType) ? "Plus" :
+                    (char.ToUpper(_snapshot.PlanType[0]) + _snapshot.PlanType.Substring(1));
+                _planText.Text = Loc.T("План " + plan, plan + " plan");
+            }
 
             double rem5 = _snapshot.Remaining5hPct;
             double used5 = Math.Max(0, 100.0 - rem5);
@@ -1194,7 +1212,7 @@ namespace CodexTray
 
             // Multi-chat list
             System.Text.StringBuilder keySb = new System.Text.StringBuilder();
-            keySb.Append(Loc.IsRu ? "R|" : "E|");
+            keySb.Append(Loc.IsRu ? "R|" : "E|").Append(_snapshot.EmptyReason ?? "").Append('|').Append(_snapshot.ActiveCodexHome ?? "").Append('|');
             HashSet<string> sel = new HashSet<string>(_config.SelectedThreadIds ?? new List<string>());
             for (int i = 0; i < _snapshot.Threads.Count; i++)
             {
@@ -1216,12 +1234,33 @@ namespace CodexTray
             _chatListPanel.Children.Clear();
             if (threads.Count == 0)
             {
-                _chatListPanel.Children.Add(new TextBlock
+                StackPanel emptySp = new StackPanel { Margin = new Thickness(4, 6, 4, 6) };
+                string reasonText;
+                if (_snapshot.EmptyReason == "no_folder")
+                    reasonText = Loc.T(
+                        "Папка .codex не найдена. Если Codex стоит в другой папке (например, на диске E:), укажите её ниже.",
+                        "Codex data folder not found. If Codex is stored elsewhere (e.g. drive E:), pick it below.");
+                else if (_snapshot.EmptyReason == "no_sessions")
+                    reasonText = Loc.T(
+                        "Папка найдена, но чатов пока нет. Отправьте сообщение в Codex Desktop.",
+                        "Folder found, but no chats yet. Send a message in Codex Desktop.");
+                else
+                    reasonText = Loc.T("Чаты Codex не найдены", "No Codex chats found");
+
+                emptySp.Children.Add(new TextBlock
                 {
-                    Text = Loc.T("Чаты Codex не найдены", "No Codex chats found"),
-                    FontFamily = Theme.UiFont, FontSize = 10.5,
-                    Foreground = Theme.FreezeBrush(_palette.MutedText), Margin = new Thickness(4, 6, 4, 6)
+                    Text = reasonText,
+                    FontFamily = Theme.UiFont, FontSize = 10.4,
+                    TextWrapping = TextWrapping.Wrap,
+                    Foreground = Theme.FreezeBrush(_palette.MutedText),
+                    Margin = new Thickness(0, 0, 0, 8)
                 });
+                Button pickBtn = MakeActionButton(Loc.T("Выбрать папку Codex…", "Choose Codex folder…"), false);
+                pickBtn.Height = 28;
+                pickBtn.FontSize = 10.6;
+                pickBtn.Click += delegate { if (SelectCodexFolderRequested != null) SelectCodexFolderRequested(); };
+                emptySp.Children.Add(pickBtn);
+                _chatListPanel.Children.Add(emptySp);
                 return;
             }
 

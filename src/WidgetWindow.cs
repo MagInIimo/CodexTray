@@ -50,6 +50,7 @@ namespace CodexTray
         public event Action SettingsChanged;
         public event Action LanguageChanged;
         public event Action SupportRequested;
+        public event Action SelectCodexFolderRequested;
         public event Action ColorDialogRequested;
         public event Action ContinueNowRequested;
         public event Action TaskbarRecreated;
@@ -481,6 +482,19 @@ namespace CodexTray
             AddLangItem(langMenu, "Русский", "ru", curLang == "ru");
             AddLangItem(langMenu, "English", "en", curLang == "en");
             menu.Items.Add(langMenu);
+
+            MenuItem folderMenu = MakeMenuItem(Loc.T("Папка Codex", "Codex folder"), false, false, _palette);
+            MenuItem pickFolderItem = MakeMenuItem(Loc.T("Выбрать вручную…", "Choose manually…"), false, false, _palette);
+            pickFolderItem.Click += delegate { if (SelectCodexFolderRequested != null) Dispatcher.BeginInvoke(SelectCodexFolderRequested); };
+            folderMenu.Items.Add(pickFolderItem);
+            MenuItem autoFolderItem = MakeMenuItem(Loc.T("Автопоиск", "Auto-detect"), true, string.IsNullOrWhiteSpace(_config.CodexHomePath), _palette);
+            autoFolderItem.Click += delegate
+            {
+                _config.CodexHomePath = ""; _config.Save();
+                if (SettingsChanged != null) SettingsChanged();
+            };
+            folderMenu.Items.Add(autoFolderItem);
+            menu.Items.Add(folderMenu);
 
             MenuItem fsItem = MakeMenuItem(Loc.T("Скрывать в полноэкранном режиме", "Hide in fullscreen"), true, _config.HideInFullscreen, _palette);
             fsItem.Click += delegate
@@ -1012,15 +1026,26 @@ namespace CodexTray
             if (key == _lastTipKey) return;
             _lastTipKey = key;
 
-            string text = !_snapshot.HasRateLimits
-                ? Loc.T("CodexTray — нет данных о лимитах", "CodexTray — no limit data yet")
-                : Loc.T(
+            string text;
+            if (!_snapshot.HasRateLimits)
+            {
+                if (_snapshot.EmptyReason == "no_folder")
+                    text = Loc.T("CodexTray — папка Codex не найдена\nНажмите, чтобы выбрать папку вручную", "CodexTray — Codex folder not found\nClick to choose folder manually");
+                else if (_snapshot.EmptyReason == "no_sessions")
+                    text = Loc.T("CodexTray — чатов пока нет\nОтправьте сообщение в Codex Desktop", "CodexTray — no chats yet\nSend a message in Codex Desktop");
+                else
+                    text = Loc.T("CodexTray — нет данных о лимитах", "CodexTray — no limit data yet");
+            }
+            else
+            {
+                text = Loc.T(
                     string.Format("CodexTray\n5ч лимит: осталось {0:0}%\nНедельный: осталось {1:0}%\nСброс в {2}",
                         _snapshot.Remaining5hPct, _snapshot.RemainingWeeklyPct,
                         _snapshot.EffectiveResetEpoch.HasValue ? CodexMonitor.EpochToLocal(_snapshot.EffectiveResetEpoch.Value).ToString("HH:mm:ss") : "—"),
                     string.Format("CodexTray\n5h limit: {0:0}% left\nWeekly: {1:0}% left\nResets at {2}",
                         _snapshot.Remaining5hPct, _snapshot.RemainingWeeklyPct,
                         _snapshot.EffectiveResetEpoch.HasValue ? CodexMonitor.EpochToLocal(_snapshot.EffectiveResetEpoch.Value).ToString("HH:mm:ss") : "—"));
+            }
 
             if (_tooltipText != null)
                 _tooltipText.Text = text;

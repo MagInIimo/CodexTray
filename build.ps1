@@ -34,6 +34,7 @@ $refs = @(
     "/r:$wpf\WindowsBase.dll",
     "/r:$fw\System.Xaml.dll",
     "/r:$fw\System.Drawing.dll",
+    "/r:$fw\System.Windows.Forms.dll",
     "/r:$fw\System.Web.Extensions.dll"
 )
 
