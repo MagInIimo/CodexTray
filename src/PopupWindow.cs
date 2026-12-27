@@ -87,6 +87,7 @@ namespace CodexTray
             Title = "CodexTray";
             Width = 368; // 344 card + 12*2 shadow margin (exact TempTray width!)
             SizeToContent = SizeToContent.Height;
+            WindowStartupLocation = WindowStartupLocation.Manual;
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
             Background = Brushes.Transparent;

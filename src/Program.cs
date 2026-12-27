@@ -220,6 +220,7 @@ namespace CodexTray
         private CodexSnapshot _lastSnapshot = new CodexSnapshot();
         private bool _hiddenForFullscreen;
         private bool _widgetVisible;
+        private bool _popupPositionedOnce;
         private bool _sending;
         private bool _shuttingDown;
         private int _pollingFlag;
@@ -646,8 +647,21 @@ namespace CodexTray
             double scale = Interop.GetTaskbarDpiScale(taskbarHwnd);
 
             _popup.UpdateLayout();
-            double pw = _popup.ActualWidth > 0 ? _popup.ActualWidth : 420;
-            double ph = _popup.ActualHeight > 0 ? _popup.ActualHeight : 640;
+            double pw = _popup.ActualWidth;
+            double ph = _popup.ActualHeight;
+            if (pw <= 10 || ph <= 10)
+            {
+                FrameworkElement root = _popup.Content as FrameworkElement;
+                if (root != null)
+                {
+                    double targetW = _popup.Width > 0 ? _popup.Width : 368;
+                    root.Measure(new Size(targetW, double.PositiveInfinity));
+                    pw = targetW;
+                    ph = Math.Ceiling(root.DesiredSize.Height);
+                }
+            }
+            if (pw <= 10) pw = 368;
+            if (ph <= 10) ph = 640;
 
             double tbLeftDip = tbRect.Left / scale;
             double tbRightDip = tbRect.Right / scale;
@@ -660,8 +674,8 @@ namespace CodexTray
             double top = tbTopDip - ph + 6;
             if (top < 6) top = 6;
 
-            _popup.Left = left;
-            _popup.Top = top;
+            if (Math.Abs(_popup.Left - left) > 0.5) _popup.Left = left;
+            if (Math.Abs(_popup.Top - top) > 0.5) _popup.Top = top;
         }
 
         private void TogglePopup()
@@ -670,10 +684,27 @@ namespace CodexTray
             if ((DateTime.UtcNow - _popupClosedUtc).TotalMilliseconds < 160) return;
 
             _popup.UpdateSnapshot(_lastSnapshot);
-            _popup.Show();
-            _popup.UpdateLayout();
-            _popup.UpdateSnapshot(_lastSnapshot); // refresh bar widths using ActualWidth after layout
-            PositionPopup();
+            if (!_popupPositionedOnce)
+            {
+                // Keep invisible & off-screen during WPF's very first HWND creation so it never flashes at (0,0)
+                _popup.Opacity = 0;
+                _popup.Left = -10000;
+                _popup.Top = -10000;
+                _popup.Show();
+                _popup.UpdateLayout();
+                _popup.UpdateSnapshot(_lastSnapshot);
+                PositionPopup();
+                _popup.Opacity = 1;
+                _popupPositionedOnce = true;
+            }
+            else
+            {
+                PositionPopup();
+                _popup.Show();
+                _popup.UpdateLayout();
+                _popup.UpdateSnapshot(_lastSnapshot); // refresh bar widths using ActualWidth after layout
+                PositionPopup();
+            }
             IntPtr pHwnd = new System.Windows.Interop.WindowInteropHelper(_popup).Handle;
             if (pHwnd != IntPtr.Zero) Interop.SetForegroundWindow(pHwnd);
             _popup.Activate();
