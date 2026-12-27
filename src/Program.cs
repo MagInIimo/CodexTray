@@ -273,7 +273,6 @@ namespace CodexTray
 
             _popup.LayoutChanged += delegate { _widget.ApplyConfigChanges(); PositionWidget(true); PositionPopup(); };
             _popup.SettingsChanged += delegate { _widget.ApplyConfigChanges(); PositionWidget(false); };
-            _popup.LanguageChanged += OnLanguageChanged;
             _popup.RefreshThreadsRequested += delegate { DoPoll(true); };
             _popup.ContinueNowRequested += delegate { TriggerManualSend(); };
             _popup.SupportRequested += ShowSupport;

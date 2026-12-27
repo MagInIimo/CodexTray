@@ -19,6 +19,9 @@ namespace CodexTray
         private CodexSnapshot _snapshot = new CodexSnapshot();
         private readonly Border _pillBorder;
         private readonly Grid _contentHost;
+        private readonly ToolTip _styledToolTip;
+        private readonly Border _tooltipBorder;
+        private readonly TextBlock _tooltipText;
         private readonly uint _taskbarCreatedMsg;
         private readonly uint _tempTrayDockUpdatedMsg;
 
@@ -98,6 +101,40 @@ namespace CodexTray
 
             Content = _pillBorder;
 
+            ToolTipService.SetInitialShowDelay(this, 450);
+            ToolTipService.SetBetweenShowDelay(this, 0);
+            ToolTipService.SetShowDuration(this, 12000);
+            ToolTipService.SetPlacement(this, System.Windows.Controls.Primitives.PlacementMode.Top);
+            ToolTipService.SetVerticalOffset(this, -6);
+
+            _tooltipText = new TextBlock
+            {
+                FontFamily = Theme.UiFont,
+                FontSize = 11.0,
+                Foreground = Theme.FreezeBrush(_palette.ValueText)
+            };
+            TextOptions.SetTextFormattingMode(_tooltipText, TextFormattingMode.Ideal);
+            _tooltipBorder = new Border
+            {
+                CornerRadius = new CornerRadius(8),
+                Background = Theme.FreezeBrush(_palette.PopupBg),
+                BorderBrush = Theme.FreezeBrush(_palette.PopupBorder),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(10, 7, 10, 7),
+                Child = _tooltipText
+            };
+            _styledToolTip = new ToolTip
+            {
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(0),
+                HasDropShadow = false,
+                Placement = System.Windows.Controls.Primitives.PlacementMode.Top,
+                VerticalOffset = -6,
+                Content = _tooltipBorder
+            };
+            ToolTip = _styledToolTip;
+
             _myPid = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
             _menuDismissTimer = new System.Windows.Threading.DispatcherTimer(
                 System.Windows.Threading.DispatcherPriority.Input, Dispatcher);
@@ -163,10 +200,21 @@ namespace CodexTray
             _palette = Palette.Create(isLight);
             _lastChromeValid = false;
             _lastContentKey = null;
+            _lastTipKey = null;
             _cachedSizeKey = null;
+            if (_tooltipBorder != null)
+            {
+                _tooltipBorder.Background = Theme.FreezeBrush(_palette.PopupBg);
+                _tooltipBorder.BorderBrush = Theme.FreezeBrush(_palette.PopupBorder);
+            }
+            if (_tooltipText != null)
+            {
+                _tooltipText.Foreground = Theme.FreezeBrush(_palette.ValueText);
+            }
             UpdateVisualContent(true);
             UpdatePillChrome();
             UpdateSizeForMode();
+            UpdateTooltip();
         }
 
         public void SetPopupOpen(bool open)
@@ -974,29 +1022,10 @@ namespace CodexTray
                         _snapshot.Remaining5hPct, _snapshot.RemainingWeeklyPct,
                         _snapshot.EffectiveResetEpoch.HasValue ? CodexMonitor.EpochToLocal(_snapshot.EffectiveResetEpoch.Value).ToString("HH:mm:ss") : "—"));
 
-            ToolTip tt = new ToolTip
-            {
-                Background = Brushes.Transparent,
-                BorderThickness = new Thickness(0),
-                Padding = new Thickness(0),
-                HasDropShadow = false,
-                Content = new Border
-                {
-                    CornerRadius = new CornerRadius(8),
-                    Background = Theme.FreezeBrush(_palette.PopupBg),
-                    BorderBrush = Theme.FreezeBrush(_palette.PopupBorder),
-                    BorderThickness = new Thickness(1),
-                    Padding = new Thickness(10, 7, 10, 7),
-                    Child = new TextBlock
-                    {
-                        Text = text,
-                        FontFamily = Theme.UiFont,
-                        FontSize = 11,
-                        Foreground = Theme.FreezeBrush(_palette.ValueText)
-                    }
-                }
-            };
-            ToolTip = tt;
+            if (_tooltipText != null)
+                _tooltipText.Text = text;
+            if (_styledToolTip != null && !object.ReferenceEquals(ToolTip, _styledToolTip))
+                ToolTip = _styledToolTip;
         }
     }
 }

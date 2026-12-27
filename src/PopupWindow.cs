@@ -74,7 +74,6 @@ namespace CodexTray
 
         public event Action LayoutChanged;
         public event Action SettingsChanged;
-        public event Action LanguageChanged;
         public event Action RefreshThreadsRequested;
         public event Action ContinueNowRequested;
         public event Action SupportRequested;
@@ -99,7 +98,7 @@ namespace CodexTray
             ResizeMode = ResizeMode.NoResize;
             UseLayoutRounding = true;
             SnapsToDevicePixels = true;
-            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
             TextOptions.SetTextRenderingMode(this, TextRenderingMode.ClearType);
 
             BuildUi();
@@ -243,7 +242,6 @@ namespace CodexTray
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             TextBlock title = new TextBlock
             {
@@ -278,22 +276,6 @@ namespace CodexTray
             Grid.SetColumn(_updateBtn, 1);
             header.Children.Add(_updateBtn);
 
-            // Language mini-pill (RU / EN)
-            Button langBtn = MakeSmallHeaderButton(Loc.IsRu ? "RU" : "EN",
-                _palette.ButtonBg, _palette.CardBorder, _palette.MutedText);
-            langBtn.Margin = new Thickness(0, 0, 5, 0);
-            SetTip(langBtn, Loc.T("Переключить язык интерфейса (русский / английский)", "Switch interface language (Russian / English)"));
-            langBtn.Click += delegate
-            {
-                string next = Loc.IsRu ? "en" : "ru";
-                _config.Language = next;
-                Loc.SetLanguage(next);
-                _config.Save();
-                if (LanguageChanged != null) LanguageChanged();
-            };
-            Grid.SetColumn(langBtn, 2);
-            header.Children.Add(langBtn);
-
             // Heart button (exact TempTray!)
             Button heartBtn = MakeSmallHeaderButton("♥",
                 _palette.ButtonBg, _palette.CardBorder, Color.FromRgb(0xF4, 0x72, 0xB6));
@@ -302,7 +284,7 @@ namespace CodexTray
             heartBtn.Margin = new Thickness(0, 0, 5, 0);
             SetTip(heartBtn, Loc.T("Поддержать разработку CodexTray (реквизиты кошельков)", "Support CodexTray development (crypto wallets)"));
             heartBtn.Click += delegate { if (SupportRequested != null) SupportRequested(); };
-            Grid.SetColumn(heartBtn, 3);
+            Grid.SetColumn(heartBtn, 2);
             header.Children.Add(heartBtn);
 
             // Status pill (exact TempTray!)
@@ -324,7 +306,7 @@ namespace CodexTray
             statusSp.Children.Add(_statusDot);
             statusSp.Children.Add(_statusBadgeText);
             statusPill.Child = statusSp;
-            Grid.SetColumn(statusPill, 4);
+            Grid.SetColumn(statusPill, 3);
             header.Children.Add(statusPill);
             main.Children.Add(header);
 
@@ -379,7 +361,7 @@ namespace CodexTray
             nameStack.Children.Add(new TextBlock
             {
                 Text = Loc.T("5-ЧАСОВОЙ ЛИМИТ", "5-HOUR LIMIT"),
-                FontFamily = Theme.UiFont, FontSize = 9.5, FontWeight = FontWeights.SemiBold,
+                FontFamily = Theme.UiFont, FontSize = 9.8, FontWeight = FontWeights.SemiBold,
                 Foreground = Theme.FreezeBrush(_palette.LabelText)
             });
             _planText = new TextBlock
@@ -400,7 +382,7 @@ namespace CodexTray
             };
             _resetSubText = new TextBlock
             {
-                Text = Loc.T("сброс —", "reset —"), FontFamily = Theme.UiFont, FontSize = 9.5,
+                Text = Loc.T("сброс —", "reset —"), FontFamily = Theme.UiFont, FontSize = 9.8,
                 Foreground = Theme.FreezeBrush(_palette.MutedText), HorizontalAlignment = HorizontalAlignment.Right
             };
             pctStack.Children.Add(_pct5Big);
@@ -454,7 +436,7 @@ namespace CodexTray
             wRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             wRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             _weekBarLeft = MakeMetricText(Loc.T("Недельный", "Weekly"));
-            _weekBarLeft.FontSize = 9.5;
+            _weekBarLeft.FontSize = 10.0;
             _weekBarLeft.Margin = new Thickness(0, 0, 8, 0);
             Grid.SetColumn(_weekBarLeft, 0);
             wRow.Children.Add(_weekBarLeft);
@@ -476,7 +458,7 @@ namespace CodexTray
             wRow.Children.Add(_bar7Track);
 
             _weekBarRight = MakeMetricText("");
-            _weekBarRight.FontSize = 9.5;
+            _weekBarRight.FontSize = 10.0;
             _weekBarRight.Margin = new Thickness(8, 0, 0, 0);
             Grid.SetColumn(_weekBarRight, 2);
             wRow.Children.Add(_weekBarRight);
@@ -492,12 +474,12 @@ namespace CodexTray
             Grid hdr = new Grid { Margin = new Thickness(0, 0, 0, 2) };
             hdr.Children.Add(new TextBlock
             {
-                Text = title, FontFamily = Theme.UiFont, FontSize = 8.6, FontWeight = FontWeights.SemiBold,
+                Text = title, FontFamily = Theme.UiFont, FontSize = 9.4, FontWeight = FontWeights.SemiBold,
                 Foreground = Theme.FreezeBrush(_palette.MutedText)
             });
             hdr.Children.Add(new TextBlock
             {
-                Text = rangeLabel, FontFamily = Theme.UiFont, FontSize = 8.6,
+                Text = rangeLabel, FontFamily = Theme.UiFont, FontSize = 9.4,
                 Foreground = Theme.FreezeBrush(_palette.MutedText), HorizontalAlignment = HorizontalAlignment.Right
             });
             box.Children.Add(hdr);
@@ -537,7 +519,7 @@ namespace CodexTray
             nameStack.Children.Add(new TextBlock
             {
                 Text = Loc.T("АВТОПРОДОЛЖЕНИЕ", "AUTO-CONTINUE"),
-                FontFamily = Theme.UiFont, FontSize = 9.5, FontWeight = FontWeights.SemiBold,
+                FontFamily = Theme.UiFont, FontSize = 9.8, FontWeight = FontWeights.SemiBold,
                 Foreground = Theme.FreezeBrush(_palette.LabelText)
             });
             _selCountSub = new TextBlock
@@ -608,13 +590,13 @@ namespace CodexTray
             _autoBodyPanel.Children.Add(new TextBlock
             {
                 Text = Loc.T("ЧАТЫ", "CHATS"),
-                FontFamily = Theme.UiFont, FontSize = 9.0, FontWeight = FontWeights.SemiBold,
+                FontFamily = Theme.UiFont, FontSize = 9.6, FontWeight = FontWeights.SemiBold,
                 Foreground = Theme.FreezeBrush(_palette.MutedText), Margin = new Thickness(0, 0, 0, 4)
             });
 
             ScrollViewer sv = new ScrollViewer
             {
-                MaxHeight = 142,
+                MaxHeight = 140,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                 Margin = new Thickness(0, 0, 0, 8),
@@ -662,7 +644,7 @@ namespace CodexTray
 
             msgRow.Children.Add(new TextBlock
             {
-                Text = Loc.T("Текст:", "Text:"), FontFamily = Theme.UiFont, FontSize = 10.2,
+                Text = Loc.T("Текст:", "Text:"), FontFamily = Theme.UiFont, FontSize = 10.5,
                 Foreground = Theme.FreezeBrush(_palette.MutedText), VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(0, 0, 6, 0)
             });
@@ -676,7 +658,7 @@ namespace CodexTray
 
             TextBlock dLbl = new TextBlock
             {
-                Text = Loc.T("Задержка:", "Delay:"), FontFamily = Theme.UiFont, FontSize = 9.8,
+                Text = Loc.T("Задержка:", "Delay:"), FontFamily = Theme.UiFont, FontSize = 10.5,
                 Foreground = Theme.FreezeBrush(_palette.MutedText), VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(0, 0, 4, 0)
             };
@@ -701,13 +683,13 @@ namespace CodexTray
 
             Border modeTrack = MakeSegmentTrack();
             UniformGrid modeGrp = new UniformGrid { Columns = 2 };
-            _modeUiBtn = MakeSegmentButton(Loc.T("Скрытно", "Stealth"), 10.2, new Thickness(2, 0, 2, 0));
+            _modeUiBtn = MakeSegmentButton(Loc.T("Скрытно", "Stealth"), 10.6, new Thickness(2, 0, 2, 0));
             _modeUiBtn.Height = 22;
             SetTip(_modeUiBtn, Loc.T(
                 "Скрытно открывает чат в Codex, сам находит поле ввода, отправляет текст, возвращает мышку и сворачивает окно",
                 "Stealthily opens the chat in Codex, auto-detects the input box, sends the message, restores cursor & minimizes Codex back"));
             _modeUiBtn.Click += delegate { _config.SendMethod = "ui"; _config.Save(); UpdateToggleHighlights(); };
-            _modeCliBtn = MakeSegmentButton("CLI", 10.2, new Thickness(2, 0, 2, 0));
+            _modeCliBtn = MakeSegmentButton("CLI", 10.6, new Thickness(2, 0, 2, 0));
             _modeCliBtn.Height = 22;
             _modeCliBtn.Margin = new Thickness(2, 0, 0, 0);
             SetTip(_modeCliBtn, Loc.T(
@@ -736,7 +718,7 @@ namespace CodexTray
                 Text = string.IsNullOrEmpty(_statusLogText)
                     ? Loc.T("Автоопределение поля · готов", "Auto-detect active · ready")
                     : _statusLogText,
-                FontFamily = Theme.UiFont, FontSize = 9.2,
+                FontFamily = Theme.UiFont, FontSize = 9.8,
                 Foreground = Theme.FreezeBrush(_palette.MutedText),
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 Margin = new Thickness(1, 6, 1, 0)
@@ -815,7 +797,6 @@ namespace CodexTray
             StackPanel autoSp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
             _autostartDot = new Ellipse { Width = 6, Height = 6, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
             _autostartLabel = new TextBlock { Text = Loc.T("Автозапуск", "Autostart"), FontFamily = Theme.UiFont, FontSize = 11.0, VerticalAlignment = VerticalAlignment.Center };
-            TextOptions.SetTextFormattingMode(_autostartLabel, TextFormattingMode.Ideal);
             autoSp.Children.Add(_autostartDot);
             autoSp.Children.Add(_autostartLabel);
             _btnAutostart.Content = autoSp;
@@ -837,21 +818,30 @@ namespace CodexTray
 
         private ResourceDictionary BuildThinScrollbarResources()
         {
-            string thumbHex = _isLight ? "#55000000" : "#44FFFFFF";
+            string trackHex = _isLight ? "#10000000" : "#14FFFFFF";
+            string thumbHex = _isLight ? "#44000000" : "#4DFFFFFF";
+            string hoverHex = _isLight ? "#66000000" : "#78FFFFFF";
             string xaml =
                 "<ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>" +
                 "<Style TargetType='{x:Type ScrollBar}'>" +
                 "<Setter Property='Width' Value='5'/>" +
                 "<Setter Property='MinWidth' Value='5'/>" +
-                "<Setter Property='Margin' Value='3,2,0,2'/>" +
+                "<Setter Property='Margin' Value='4,0,1,0'/>" +
                 "<Setter Property='Background' Value='Transparent'/>" +
                 "<Setter Property='Template'><Setter.Value>" +
                 "<ControlTemplate TargetType='{x:Type ScrollBar}'>" +
+                "<Grid Background='Transparent'>" +
+                "<Border Width='3' HorizontalAlignment='Center' CornerRadius='1.5' Background='" + trackHex + "'/>" +
                 "<Track x:Name='PART_Track' IsDirectionReversed='true'>" +
+                "<Track.DecreaseRepeatButton><RepeatButton Command='ScrollBar.PageUpCommand' Focusable='False' Opacity='0'/></Track.DecreaseRepeatButton>" +
+                "<Track.IncreaseRepeatButton><RepeatButton Command='ScrollBar.PageDownCommand' Focusable='False' Opacity='0'/></Track.IncreaseRepeatButton>" +
                 "<Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType='{x:Type Thumb}'>" +
-                "<Border CornerRadius='2.5' Background='" + thumbHex + "'/>" +
+                "<Border x:Name='tb' CornerRadius='2.5' Background='" + thumbHex + "'/>" +
+                "<ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'>" +
+                "<Setter TargetName='tb' Property='Background' Value='" + hoverHex + "'/>" +
+                "</Trigger></ControlTemplate.Triggers>" +
                 "</ControlTemplate></Thumb.Template></Thumb></Track.Thumb>" +
-                "</Track></ControlTemplate></Setter.Value></Setter></Style></ResourceDictionary>";
+                "</Track></Grid></ControlTemplate></Setter.Value></Setter></Style></ResourceDictionary>";
             return (ResourceDictionary)System.Windows.Markup.XamlReader.Parse(xaml);
         }
 
@@ -875,7 +865,7 @@ namespace CodexTray
             };
             StackPanel sp = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
             sp.Children.Add(new Ellipse { Width = 5.5, Height = 5.5, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
-            sp.Children.Add(new TextBlock { Text = text, FontFamily = Theme.UiFont, FontSize = 9.8, VerticalAlignment = VerticalAlignment.Center });
+            sp.Children.Add(new TextBlock { Text = text, FontFamily = Theme.UiFont, FontSize = 10.5, VerticalAlignment = VerticalAlignment.Center });
             b.Child = sp;
             b.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; if (onClick != null) onClick(); };
             UpdateChipVisual(b, active);
@@ -1004,7 +994,7 @@ namespace CodexTray
         {
             return new TextBox
             {
-                Text = val ?? "", FontFamily = Theme.UiFont, FontSize = 10.5,
+                Text = val ?? "", FontFamily = Theme.UiFont, FontSize = 11.0,
                 Background = Brushes.Transparent, BorderThickness = new Thickness(0),
                 Foreground = Theme.FreezeBrush(_palette.ValueText),
                 CaretBrush = Theme.FreezeBrush(_palette.Accent),
@@ -1229,7 +1219,7 @@ namespace CodexTray
                 _chatListPanel.Children.Add(new TextBlock
                 {
                     Text = Loc.T("Чаты Codex не найдены", "No Codex chats found"),
-                    FontFamily = Theme.UiFont, FontSize = 10.0,
+                    FontFamily = Theme.UiFont, FontSize = 10.5,
                     Foreground = Theme.FreezeBrush(_palette.MutedText), Margin = new Thickness(4, 6, 4, 6)
                 });
                 return;
@@ -1260,15 +1250,16 @@ namespace CodexTray
 
                 Border row = new Border
                 {
+                    Height = 44,
                     CornerRadius = new CornerRadius(6),
                     Background = Theme.FreezeBrush(isSel ? _palette.CardSelectedBg : _palette.CardAltBg),
                     BorderBrush = Theme.FreezeBrush(isSel ? Color.FromArgb(0x66, 0x38, 0xBD, 0xF8) : _palette.CardBorder),
                     BorderThickness = new Thickness(1),
-                    Padding = new Thickness(7, 5, 5, 5),
-                    Margin = new Thickness(0, 0, 0, 3),
+                    Padding = new Thickness(8, 0, 5, 0),
+                    Margin = new Thickness(0, 0, 0, i == threads.Count - 1 ? 0 : 4),
                     Cursor = Cursors.Hand
                 };
-                Grid g = new Grid();
+                Grid g = new Grid { VerticalAlignment = VerticalAlignment.Center };
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -1276,32 +1267,98 @@ namespace CodexTray
 
                 Border chk = new Border
                 {
-                    Width = 14, Height = 14, CornerRadius = new CornerRadius(3.5),
+                    Width = 15, Height = 15, CornerRadius = new CornerRadius(4),
                     Background = Theme.FreezeBrush(isSel ? Color.FromRgb(0x38, 0xBD, 0xF8) : Colors.Transparent),
                     BorderBrush = Theme.FreezeBrush(isSel ? Color.FromRgb(0x38, 0xBD, 0xF8) : _palette.MutedText),
-                    BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 6, 0),
+                    BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 7, 0),
                     VerticalAlignment = VerticalAlignment.Center
                 };
                 chk.Child = new TextBlock
                 {
-                    Text = isSel ? "✓" : "", FontFamily = Theme.UiFont, FontSize = 9.0, FontWeight = FontWeights.Bold,
+                    Text = isSel ? "✓" : "", FontFamily = Theme.UiFont, FontSize = 10.0, FontWeight = FontWeights.Bold,
                     Foreground = Theme.FreezeBrush(Color.FromRgb(0x0F, 0x17, 0x2A)),
                     HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(0, -1, 0, 0)
                 };
                 Grid.SetColumn(chk, 0); g.Children.Add(chk);
 
-                Ellipse dot = new Ellipse { Width = 5.5, Height = 5.5, Fill = Theme.FreezeBrush(dotCol), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
+                Ellipse dot = new Ellipse { Width = 6, Height = 6, Fill = Theme.FreezeBrush(dotCol), Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
                 Grid.SetColumn(dot, 1); g.Children.Add(dot);
 
                 StackPanel textSp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-                textSp.Children.Add(new TextBlock { Text = ti.Title, FontFamily = Theme.UiFont, FontSize = 10.0, Foreground = Theme.FreezeBrush(_palette.ValueText), TextTrimming = TextTrimming.CharacterEllipsis });
+                textSp.Children.Add(new TextBlock
+                {
+                    Text = ti.Title,
+                    FontFamily = Theme.UiFont,
+                    FontSize = 11.4,
+                    FontWeight = FontWeights.Medium,
+                    Foreground = Theme.FreezeBrush(_palette.ValueText),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
                 string pfx = string.IsNullOrEmpty(ti.Project) ? "" : (ti.Project + " · ");
-                textSp.Children.Add(new TextBlock { Text = pfx + stText, FontFamily = Theme.UiFont, FontSize = 8.4, Foreground = Theme.FreezeBrush(subCol), TextTrimming = TextTrimming.CharacterEllipsis });
+                textSp.Children.Add(new TextBlock
+                {
+                    Text = pfx + stText,
+                    FontFamily = Theme.UiFont,
+                    FontSize = 10.2,
+                    Foreground = Theme.FreezeBrush(subCol),
+                    Margin = new Thickness(0, 1, 0, 0),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
                 Grid.SetColumn(textSp, 2); g.Children.Add(textSp);
 
-                Border openBtn = new Border { CornerRadius = new CornerRadius(4), Background = Theme.FreezeBrush(Color.FromArgb(0x01, 0x00, 0x00, 0x00)), Padding = new Thickness(5, 2, 5, 2), Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center, Child = new TextBlock { Text = "↗", FontFamily = Theme.UiFont, FontSize = 10, Foreground = Theme.FreezeBrush(_palette.MutedText) } };
+                Brush arrowRest = Theme.FreezeBrush(_palette.LabelText);
+                Brush arrowHover = Theme.FreezeBrush(_palette.Accent);
+                Canvas iconC = new Canvas { Width = 16, Height = 16 };
+                Path extBox = new Path
+                {
+                    Data = Geometry.Parse("M 6.8,3.2 L 4.0,3.2 C 3.0,3.2 2.2,4.0 2.2,5.0 L 2.2,12.0 C 2.2,13.0 3.0,13.8 4.0,13.8 L 11.0,13.8 C 12.0,13.8 12.8,13.0 12.8,12.0 L 12.8,9.2"),
+                    Stroke = arrowRest,
+                    StrokeThickness = 1.45,
+                    StrokeStartLineCap = PenLineCap.Round,
+                    StrokeEndLineCap = PenLineCap.Round,
+                    StrokeLineJoin = PenLineJoin.Round
+                };
+                Path extArrow = new Path
+                {
+                    Data = Geometry.Parse("M 9.2,2.4 L 13.6,2.4 L 13.6,6.8 M 13.4,2.6 L 7.4,8.6"),
+                    Stroke = arrowRest,
+                    StrokeThickness = 1.45,
+                    StrokeStartLineCap = PenLineCap.Round,
+                    StrokeEndLineCap = PenLineCap.Round,
+                    StrokeLineJoin = PenLineJoin.Round
+                };
+                iconC.Children.Add(extBox);
+                iconC.Children.Add(extArrow);
+                Viewbox extVb = new Viewbox { Width = 12.5, Height = 12.5, Stretch = Stretch.Uniform, Child = iconC };
+                Border openBtn = new Border
+                {
+                    Width = 24, Height = 24,
+                    CornerRadius = new CornerRadius(6),
+                    Background = Theme.FreezeBrush(Color.FromArgb(0x01, 0x00, 0x00, 0x00)),
+                    BorderBrush = Brushes.Transparent,
+                    BorderThickness = new Thickness(1),
+                    Margin = new Thickness(4, 0, 0, 0),
+                    Cursor = Cursors.Hand,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Child = extVb
+                };
+                openBtn.MouseEnter += delegate
+                {
+                    openBtn.Background = Theme.FreezeBrush(_palette.ButtonHoverBg);
+                    openBtn.BorderBrush = Theme.FreezeBrush(_palette.CardBorder);
+                    extBox.Stroke = arrowHover;
+                    extArrow.Stroke = arrowHover;
+                };
+                openBtn.MouseLeave += delegate
+                {
+                    openBtn.Background = Theme.FreezeBrush(Color.FromArgb(0x01, 0x00, 0x00, 0x00));
+                    openBtn.BorderBrush = Brushes.Transparent;
+                    extBox.Stroke = arrowRest;
+                    extArrow.Stroke = arrowRest;
+                };
                 SetTip(openBtn, Loc.T("Открыть этот чат в Codex Desktop", "Open this chat in Codex Desktop"));
+                openBtn.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; };
                 openBtn.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; CodexMonitor.OpenThreadDeepLink(tid); };
                 Grid.SetColumn(openBtn, 3); g.Children.Add(openBtn);
 

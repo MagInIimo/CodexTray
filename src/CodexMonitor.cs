@@ -175,7 +175,7 @@ namespace CodexTray
             {
                 _lastListScanUtc = DateTime.UtcNow;
                 RefreshSessionNamesIfChanged();
-                _cachedFiles = FindRecentRollouts(16);
+                _cachedFiles = FindRecentRollouts(60);
             }
 
             if (_cachedFiles.Count == 0)
