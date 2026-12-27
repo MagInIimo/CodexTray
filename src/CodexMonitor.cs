@@ -807,8 +807,22 @@ namespace CodexTray
                     if (log != null) log(Loc.T("Неверный размер окна Codex — отмена", "Invalid Codex window size — cancelled"));
                     return false;
                 }
-                int x, y;
-                Interop.DetectComposerPoint(hwnd, out x, out y);
+                int x, y, sendX, sendY;
+                bool hasDraft;
+                Interop.DetectComposerState(hwnd, out x, out y, out hasDraft, out sendX, out sendY);
+                if (hasDraft)
+                {
+                    if (log != null) log(Loc.T("В поле уже есть черновик — нажимаю Отправить…", "Draft already in box — clicking Send…"));
+                    if (Interop.GetForegroundWindow() != hwnd)
+                    {
+                        if (log != null) log(Loc.T("Фокус ушёл с Codex — отмена", "Focus lost — cancelled"));
+                        return false;
+                    }
+                    Interop.ClickScreen(sendX, sendY);
+                    Thread.Sleep(400);
+                    return true;
+                }
+
                 Interop.ClickScreen(x, y);
                 Thread.Sleep(250);
                 if (Interop.GetForegroundWindow() != hwnd)

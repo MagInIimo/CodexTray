@@ -510,12 +510,22 @@ namespace CodexTray
 
         public static bool DetectComposerPoint(IntPtr hwnd, out int screenX, out int screenY)
         {
+            bool hasDraft;
+            int sendX, sendY;
+            return DetectComposerState(hwnd, out screenX, out screenY, out hasDraft, out sendX, out sendY);
+        }
+
+        public static bool DetectComposerState(IntPtr hwnd, out int inputX, out int inputY, out bool hasDraft, out int sendX, out int sendY)
+        {
+            hasDraft = false;
+            sendX = 0;
+            sendY = 0;
             RECT r;
             GetWindowRect(hwnd, out r);
             double scale = GetTaskbarDpiScale(hwnd);
             // DPI-scaled geometric fallback (works even if PrintWindow fails)
-            screenX = r.Left + (int)Math.Round(r.Width * (r.Width > 760 ? 0.68 : 0.50));
-            screenY = r.Bottom - (int)Math.Round(88 * scale);
+            inputX = r.Left + (int)Math.Round(r.Width * (r.Width > 760 ? 0.68 : 0.50));
+            inputY = r.Bottom - (int)Math.Round(82 * scale);
 
             int w = r.Width;
             int h = r.Height;
@@ -543,8 +553,9 @@ namespace CodexTray
                     for (int pi = 0; pi < probes.Length; pi++)
                     {
                         int xProbe = probes[pi];
-                        int yBgStart = Math.Max(0, h - (int)(260 * scale));
-                        int yBgEnd = Math.Max(yBgStart + 10, h - (int)(185 * scale));
+                        // Sample chat background well above even a tall composer card with screenshots
+                        int yBgStart = h >= (int)(520 * scale) ? Math.Max(40, h - (int)(450 * scale)) : Math.Max(0, h - (int)(260 * scale));
+                        int yBgEnd = h >= (int)(520 * scale) ? Math.Max(yBgStart + 10, h - (int)(360 * scale)) : Math.Max(yBgStart + 10, h - (int)(185 * scale));
                         double[] bgs = new double[Math.Max(1, (yBgEnd - yBgStart) / 5 + 1)];
                         int bi = 0;
                         for (int y = yBgStart; y <= yBgEnd && bi < bgs.Length; y += 5)
@@ -553,7 +564,7 @@ namespace CodexTray
                         Array.Sort(bgs, 0, bi);
                         double bgLum = bgs[bi / 2];
 
-                        int yScanTop = Math.Max(0, h - (int)(220 * scale));
+                        int yScanTop = Math.Max(20, h - (int)(460 * scale));
                         int yScanBot = Math.Max(yScanTop + 10, h - (int)(12 * scale));
                         int yBot = -1;
                         for (int y = yScanBot; y >= yScanTop; y -= 2)
@@ -575,9 +586,9 @@ namespace CodexTray
                                 break;
                         }
                         int cardH = yBot - yTop;
-                        if (cardH < (int)(42 * scale) || cardH > (int)(210 * scale)) continue;
+                        if (cardH < (int)(42 * scale) || cardH > (int)(460 * scale)) continue;
 
-                        int yMid = Math.Min(h - 1, yTop + (int)(20 * scale));
+                        int yMid = Math.Max(0, Math.Min(h - 1, yBot - (int)(28 * scale)));
                         int xl = xProbe;
                         int minX = (int)(w * 0.08);
                         while (xl > minX && Math.Abs(Lum(img.GetPixel(xl, yMid)) - bgLum) >= 5.0) xl -= 2;
@@ -586,10 +597,42 @@ namespace CodexTray
                         while (xr < maxX && Math.Abs(Lum(img.GetPixel(xr, yMid)) - bgLum) >= 5.0) xr += 2;
                         if (xr - xl < (int)(180 * scale)) continue;
 
-                        int relY = yTop + (int)Math.Min(30 * scale, Math.Max(18 * scale, cardH * 0.28));
+                        // Check bottom-right corner for Codex's blue Send button (↑) indicating existing text/attachments!
+                        // Working Stop button (■) is white/gray (0 blue px) and empty box is gray (0 blue px).
+                        int bx0 = Math.Max(0, xr - (int)(52 * scale));
+                        int bx1 = Math.Min(w - 1, xr - (int)(3 * scale));
+                        int by0 = Math.Max(0, yBot - (int)(54 * scale));
+                        int by1 = Math.Min(h - 1, yBot - (int)(3 * scale));
+                        int blueCount = 0;
+                        long sumX = 0, sumY = 0;
+                        for (int by = by0; by <= by1; by++)
+                        {
+                            for (int bx = bx0; bx <= bx1; bx++)
+                            {
+                                Color c = img.GetPixel(bx, by);
+                                int mx = Math.Max(c.R, Math.Max(c.G, c.B));
+                                int mn = Math.Min(c.R, Math.Min(c.G, c.B));
+                                if (mx - mn >= 22 && c.B > c.R + 12)
+                                {
+                                    blueCount++;
+                                    sumX += bx;
+                                    sumY += by;
+                                }
+                            }
+                        }
+                        int minBlue = Math.Max(80, (int)(140 * scale * scale));
+                        if (blueCount >= minBlue)
+                        {
+                            hasDraft = true;
+                            sendX = r.Left + (int)(sumX / blueCount);
+                            sendY = r.Top + (int)(sumY / blueCount);
+                        }
+
+                        // Target the text row above the bottom toolbar (safe even when attachments sit at top of card)
+                        int relY = Math.Max(yTop + (int)(14 * scale), yBot - (int)(62 * scale));
                         int relX = (xl + xr) / 2;
-                        screenX = r.Left + relX;
-                        screenY = r.Top + relY;
+                        inputX = r.Left + relX;
+                        inputY = r.Top + relY;
                         return true;
                     }
                 }
