@@ -827,20 +827,21 @@ namespace CodexTray
 
         public static bool SetAutostart(bool enable)
         {
+            string exe = Process.GetCurrentProcess().MainModule.FileName;
+            return SetAutostartForExe(exe, enable);
+        }
+
+        public static bool SetAutostartForExe(string exePath, bool enable)
+        {
             try
             {
                 using (RegistryKey rk = Registry.CurrentUser.CreateSubKey(RunKeyPath))
                 {
                     if (rk == null) return false;
-                    if (enable)
-                    {
-                        string exe = Process.GetCurrentProcess().MainModule.FileName;
-                        rk.SetValue(AppRunName, "\"" + exe + "\" --startup");
-                    }
+                    if (enable && !string.IsNullOrEmpty(exePath))
+                        rk.SetValue(AppRunName, "\"" + exePath + "\" --startup");
                     else
-                    {
                         rk.DeleteValue(AppRunName, false);
-                    }
                 }
                 if (enable)
                 {
@@ -857,6 +858,26 @@ namespace CodexTray
                 return true;
             }
             catch { return false; }
+        }
+
+        public static void RemoveStartupRegistryEntries()
+        {
+            try
+            {
+                using (RegistryKey rk = Registry.CurrentUser.OpenSubKey(RunKeyPath, true))
+                {
+                    if (rk != null) rk.DeleteValue(AppRunName, false);
+                }
+            }
+            catch { }
+            try
+            {
+                using (RegistryKey ap = Registry.CurrentUser.OpenSubKey(StartupApprovedPath, true))
+                {
+                    if (ap != null) ap.DeleteValue(AppRunName, false);
+                }
+            }
+            catch { }
         }
     }
 
@@ -912,7 +933,7 @@ namespace CodexTray
                 if (nr > nc)
                 {
                     latestTag = tag.StartsWith("v", StringComparison.OrdinalIgnoreCase) ? tag : ("v" + cleaned);
-                    releaseUrl = location.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? location : LatestReleasePageUrl;
+                    releaseUrl = LatestReleasePageUrl;
                     return true;
                 }
             }

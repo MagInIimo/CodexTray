@@ -24,6 +24,7 @@ $csFiles = @(
     (Join-Path $src 'Theme.cs'),
     (Join-Path $src 'WidgetWindow.cs'),
     (Join-Path $src 'PopupWindow.cs'),
+    (Join-Path $src 'SelfSetup.cs'),
     (Join-Path $src 'Program.cs')
 )
 

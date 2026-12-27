@@ -20,6 +20,8 @@ namespace CodexTray
         {
             try { Interop.SetProcessDpiAwarenessContext(Interop.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); } catch { }
 
+            bool portable = false;
+            bool isStartup = false;
             if (args != null && args.Length > 0)
             {
                 string cmd = args[0].ToLowerInvariant();
@@ -54,10 +56,38 @@ namespace CodexTray
                         Console.WriteLine("Reset5h=" + CodexMonitor.EpochToLocal(s.Reset5hEpoch.Value).ToString("yyyy-MM-dd HH:mm:ss"));
                     return 0;
                 }
+                if (cmd == "--uninstall")
+                {
+                    Loc.SetLanguage(AppConfig.Load().Language);
+                    SelfSetup.UninstallAndExit(null);
+                    return 0;
+                }
+                if (cmd == "--install-silent")
+                {
+                    return SelfSetup.RunInstallSilent();
+                }
+                if (cmd == "--setup")
+                {
+                    Loc.SetLanguage(AppConfig.Load().Language);
+                    return SelfSetup.RunSetupGui();
+                }
                 if (cmd == "--startup")
                 {
+                    isStartup = true;
                     if (!Interop.IsAutostartEnabled()) return 0;
                 }
+                for (int i = 0; i < args.Length; i++)
+                {
+                    if (string.Equals(args[i], "--portable", StringComparison.OrdinalIgnoreCase))
+                        portable = true;
+                }
+            }
+
+            // First launch from Downloads / anywhere outside install dir: offer clean self-install (like TempTray!)
+            if (!portable && !isStartup && SelfSetup.NeedsSelfInstall())
+            {
+                Loc.SetLanguage(AppConfig.Load().Language);
+                return SelfSetup.RunSetupGui();
             }
 
             bool createdNew;
