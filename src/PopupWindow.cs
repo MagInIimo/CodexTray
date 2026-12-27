@@ -99,7 +99,7 @@ namespace CodexTray
             ResizeMode = ResizeMode.NoResize;
             UseLayoutRounding = true;
             SnapsToDevicePixels = true;
-            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
+            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
             TextOptions.SetTextRenderingMode(this, TextRenderingMode.ClearType);
 
             BuildUi();
@@ -815,6 +815,7 @@ namespace CodexTray
             StackPanel autoSp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
             _autostartDot = new Ellipse { Width = 6, Height = 6, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
             _autostartLabel = new TextBlock { Text = Loc.T("Автозапуск", "Autostart"), FontFamily = Theme.UiFont, FontSize = 11.0, VerticalAlignment = VerticalAlignment.Center };
+            TextOptions.SetTextFormattingMode(_autostartLabel, TextFormattingMode.Ideal);
             autoSp.Children.Add(_autostartDot);
             autoSp.Children.Add(_autostartLabel);
             _btnAutostart.Content = autoSp;
