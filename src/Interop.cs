@@ -476,6 +476,132 @@ namespace CodexTray
             return false;
         }
 
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetWindowDC(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+
+        [DllImport("user32.dll")]
+        private static extern bool PrintWindow(IntPtr hWnd, IntPtr hdcBlt, uint nFlags);
+
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteDC(IntPtr hdc);
+
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateCompatibleBitmap(IntPtr hdc, int nWidth, int nHeight);
+
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr SelectObject(IntPtr hdc, IntPtr hgdiobj);
+
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteObject(IntPtr hObject);
+
+        public static bool DetectComposerPoint(IntPtr hwnd, out int screenX, out int screenY)
+        {
+            RECT r;
+            GetWindowRect(hwnd, out r);
+            double scale = GetTaskbarDpiScale(hwnd);
+            // DPI-scaled geometric fallback (works even if PrintWindow fails)
+            screenX = r.Left + (int)Math.Round(r.Width * (r.Width > 760 ? 0.68 : 0.50));
+            screenY = r.Bottom - (int)Math.Round(88 * scale);
+
+            int w = r.Width;
+            int h = r.Height;
+            if (w < 300 || h < 260) return false;
+
+            IntPtr winDc = IntPtr.Zero;
+            IntPtr memDc = IntPtr.Zero;
+            IntPtr bmp = IntPtr.Zero;
+            IntPtr oldBmp = IntPtr.Zero;
+            try
+            {
+                winDc = GetWindowDC(hwnd);
+                memDc = CreateCompatibleDC(winDc);
+                bmp = CreateCompatibleBitmap(winDc, w, h);
+                oldBmp = SelectObject(memDc, bmp);
+                bool ok = PrintWindow(hwnd, memDc, 2); // PW_RENDERFULLCONTENT
+                if (!ok) return false;
+
+                using (Bitmap img = Image.FromHbitmap(bmp))
+                {
+                    int[] probes = w > 760
+                        ? new int[] { (int)(w * 0.72), (int)(w * 0.55) }
+                        : new int[] { (int)(w * 0.50) };
+
+                    for (int pi = 0; pi < probes.Length; pi++)
+                    {
+                        int xProbe = probes[pi];
+                        int yBgStart = Math.Max(0, h - (int)(260 * scale));
+                        int yBgEnd = Math.Max(yBgStart + 10, h - (int)(185 * scale));
+                        double[] bgs = new double[Math.Max(1, (yBgEnd - yBgStart) / 5 + 1)];
+                        int bi = 0;
+                        for (int y = yBgStart; y <= yBgEnd && bi < bgs.Length; y += 5)
+                            bgs[bi++] = Lum(img.GetPixel(xProbe, y));
+                        if (bi < 3) continue;
+                        Array.Sort(bgs, 0, bi);
+                        double bgLum = bgs[bi / 2];
+
+                        int yScanTop = Math.Max(0, h - (int)(220 * scale));
+                        int yScanBot = Math.Max(yScanTop + 10, h - (int)(12 * scale));
+                        int yBot = -1;
+                        for (int y = yScanBot; y >= yScanTop; y -= 2)
+                        {
+                            if (Math.Abs(Lum(img.GetPixel(xProbe, y)) - bgLum) >= 5.0)
+                            {
+                                yBot = y;
+                                break;
+                            }
+                        }
+                        if (yBot < 0) continue;
+
+                        int yTop = yBot;
+                        for (int y = yBot; y >= yScanTop; y--)
+                        {
+                            if (Math.Abs(Lum(img.GetPixel(xProbe, y)) - bgLum) >= 5.0)
+                                yTop = y;
+                            else if (yBot - y > (int)(40 * scale))
+                                break;
+                        }
+                        int cardH = yBot - yTop;
+                        if (cardH < (int)(42 * scale) || cardH > (int)(210 * scale)) continue;
+
+                        int yMid = Math.Min(h - 1, yTop + (int)(20 * scale));
+                        int xl = xProbe;
+                        int minX = (int)(w * 0.08);
+                        while (xl > minX && Math.Abs(Lum(img.GetPixel(xl, yMid)) - bgLum) >= 5.0) xl -= 2;
+                        int xr = xProbe;
+                        int maxX = w - 8;
+                        while (xr < maxX && Math.Abs(Lum(img.GetPixel(xr, yMid)) - bgLum) >= 5.0) xr += 2;
+                        if (xr - xl < (int)(180 * scale)) continue;
+
+                        int relY = yTop + (int)Math.Min(30 * scale, Math.Max(18 * scale, cardH * 0.28));
+                        int relX = (xl + xr) / 2;
+                        screenX = r.Left + relX;
+                        screenY = r.Top + relY;
+                        return true;
+                    }
+                }
+            }
+            catch { }
+            finally
+            {
+                if (oldBmp != IntPtr.Zero && memDc != IntPtr.Zero) SelectObject(memDc, oldBmp);
+                if (bmp != IntPtr.Zero) DeleteObject(bmp);
+                if (memDc != IntPtr.Zero) DeleteDC(memDc);
+                if (winDc != IntPtr.Zero) ReleaseDC(hwnd, winDc);
+            }
+            return false;
+        }
+
+        private static double Lum(Color c)
+        {
+            return 0.299 * c.R + 0.587 * c.G + 0.114 * c.B;
+        }
+
         public static IntPtr FindCodexDesktopWindow()
         {
             IntPtr found = IntPtr.Zero;

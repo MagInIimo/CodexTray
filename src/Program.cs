@@ -191,7 +191,6 @@ namespace CodexTray
         private bool _hiddenForFullscreen;
         private bool _widgetVisible;
         private bool _sending;
-        private bool _calibrating;
         private bool _shuttingDown;
         private int _pollingFlag;
         private string _codexExe;
@@ -246,8 +245,6 @@ namespace CodexTray
             _popup.LanguageChanged += OnLanguageChanged;
             _popup.RefreshThreadsRequested += delegate { DoPoll(true); };
             _popup.ContinueNowRequested += delegate { TriggerManualSend(); };
-            _popup.CalibrateRequested += StartCalibration;
-            _popup.TestPointRequested += TestComposerPoint;
             _popup.SupportRequested += ShowSupport;
             _popup.ColorDialogRequested += ShowColorDialog;
             _popup.ExitRequested += Shutdown;
@@ -527,96 +524,9 @@ namespace CodexTray
             });
         }
 
-        private void StartCalibration()
-        {
-            if (_calibrating) return;
-            _calibrating = true;
-            _popup.SetCalibratingState(true);
-            SetLog(Loc.T("Кликни в поле «Работайте с Codex» (10 сек)…", "Click inside Codex composer box (10s)…"));
-
-            ThreadPool.QueueUserWorkItem(delegate
-            {
-                IntPtr hwnd = Interop.FindCodexDesktopWindow();
-                if (hwnd == IntPtr.Zero)
-                {
-                    FinishCalibration(false, 0, 0, Loc.T("Окно Codex не найдено", "Codex window not found"));
-                    return;
-                }
-                ClosePopupAsync();
-                Interop.FocusWindow(hwnd);
-                while ((Interop.GetAsyncKeyState(Interop.VK_LBUTTON) & 0x8000) != 0) Thread.Sleep(40);
-                long deadline = CodexMonitor.NowEpoch() + 10;
-                while (CodexMonitor.NowEpoch() < deadline)
-                {
-                    if ((Interop.GetAsyncKeyState(Interop.VK_LBUTTON) & 0x8000) != 0)
-                    {
-                        Interop.POINT pt;
-                        Interop.GetCursorPos(out pt);
-                        Interop.RECT r;
-                        Interop.GetWindowRect(hwnd, out r);
-                        if (pt.X >= r.Left && pt.X <= r.Right && pt.Y >= r.Top && pt.Y <= r.Bottom)
-                        {
-                            int ox = r.Right - pt.X;
-                            int oy = r.Bottom - pt.Y;
-                            FinishCalibration(true, ox, oy, Loc.T(
-                                string.Format("Сохранено: {0}px справа, {1}px снизу", ox, oy),
-                                string.Format("Saved: {0}px right, {1}px bottom", ox, oy)));
-                        }
-                        else
-                        {
-                            FinishCalibration(false, 0, 0, Loc.T("Клик вне окна Codex — отменено", "Clicked outside Codex — cancelled"));
-                        }
-                        return;
-                    }
-                    Thread.Sleep(30);
-                }
-                FinishCalibration(false, 0, 0, Loc.T("Время калибровки вышло", "Calibration timed out"));
-            });
-        }
-
-        private void FinishCalibration(bool ok, int ox, int oy, string msg)
-        {
-            _widget.Dispatcher.BeginInvoke(new Action(delegate
-            {
-                if (ok)
-                {
-                    _config.OffsetFromRight = ox;
-                    _config.OffsetFromBottom = oy;
-                    _config.Calibrated = true;
-                    _config.Save();
-                }
-                _calibrating = false;
-                _popup.SetCalibratingState(false);
-                SetLog(msg);
-            }));
-        }
-
-        private void TestComposerPoint()
-        {
-            string tid = (_config.SelectedThreadIds != null && _config.SelectedThreadIds.Count > 0)
-                ? _config.SelectedThreadIds[0] : (_lastSnapshot.Threads.Count > 0 ? _lastSnapshot.Threads[0].Id : null);
-            ClosePopup();
-            ThreadPool.QueueUserWorkItem(delegate
-            {
-                if (!string.IsNullOrEmpty(tid)) CodexMonitor.OpenThreadDeepLink(tid);
-                Thread.Sleep(1100);
-                IntPtr hwnd = Interop.FindCodexDesktopWindow();
-                if (hwnd == IntPtr.Zero) { SetLog(Loc.T("Окно Codex не найдено", "Codex window not found")); return; }
-                if (!Interop.FocusWindow(hwnd)) { SetLog(Loc.T("Нет фокуса на Codex", "Cannot focus Codex")); return; }
-                Interop.RECT r; Interop.GetWindowRect(hwnd, out r);
-                Interop.SetCursorPos(r.Right - _config.OffsetFromRight, r.Bottom - _config.OffsetFromBottom);
-                SetLog(Loc.T("Курсор наведён — проверь поле ввода", "Cursor moved — verify composer spot"));
-            });
-        }
-
         private void SetLog(string msg)
         {
             _widget.Dispatcher.BeginInvoke(new Action(delegate { _popup.SetLogLine(msg); }));
-        }
-
-        private void ClosePopupAsync()
-        {
-            _widget.Dispatcher.BeginInvoke(new Action(ClosePopup));
         }
 
         private static string Short(string s)

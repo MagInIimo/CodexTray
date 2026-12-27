@@ -774,8 +774,8 @@ namespace CodexTray
                     if (log != null) log(Loc.T("Неверный размер окна Codex — отмена", "Invalid Codex window size — cancelled"));
                     return false;
                 }
-                int x = Math.Max(r.Left + 50, Math.Min(r.Right - 20, r.Right - cfg.OffsetFromRight));
-                int y = Math.Max(r.Top + 50, Math.Min(r.Bottom - 15, r.Bottom - cfg.OffsetFromBottom));
+                int x, y;
+                Interop.DetectComposerPoint(hwnd, out x, out y);
                 Interop.ClickScreen(x, y);
                 Thread.Sleep(250);
                 if (Interop.GetForegroundWindow() != hwnd)

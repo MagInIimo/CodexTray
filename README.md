@@ -42,7 +42,7 @@ Lightweight native **5-hour / weekly rate-limit monitor & auto-continue widget**
 
 1. Download **`CodexTray.exe`** from [Releases](https://github.com/MagInIimo/CodexTray/releases/latest).
 2. Run **`CodexTray.exe`** (no administrator rights required!).
-3. Left-click the taskbar pill to select chat(s), adjust your message/buffer, and optionally click **🎯 Pick box** / **👁 Test** to verify the Codex composer position.
+3. Left-click the taskbar pill to select chat(s) and adjust your message or delay (composer box position is detected automatically on any screen/DPI).
 
 ## Build from source
 

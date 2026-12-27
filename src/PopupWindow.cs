@@ -22,7 +22,6 @@ namespace CodexTray
         private string _updateUrl;
         private string _statusLogText = "";
         private bool _isSending;
-        private bool _isCalibrating;
 
         private Border _outerBorder;
         private StackPanel _root;
@@ -48,9 +47,6 @@ namespace CodexTray
         private TextBox _bufBox;
         private Border _sendNowBtn;
         private TextBlock _sendNowText;
-        private TextBlock _calInfoText;
-        private Border _calBtn;
-        private TextBlock _calBtnText;
         private TextBlock _logLine;
 
         private Border _autoToggle;
@@ -69,8 +65,6 @@ namespace CodexTray
         public event Action LanguageChanged;
         public event Action RefreshThreadsRequested;
         public event Action ContinueNowRequested;
-        public event Action CalibrateRequested;
-        public event Action TestPointRequested;
         public event Action SupportRequested;
         public event Action ColorDialogRequested;
         public event Action ExitRequested;
@@ -138,16 +132,6 @@ namespace CodexTray
                     ? Loc.T("Отправляю…", "Sending…")
                     : Loc.T("Продолжить выбранные сейчас", "Continue selected now");
             if (_sendNowBtn != null) _sendNowBtn.Opacity = sending ? 0.7 : 1.0;
-        }
-
-        public void SetCalibratingState(bool calibrating)
-        {
-            _isCalibrating = calibrating;
-            if (_calBtnText != null)
-                _calBtnText.Text = calibrating
-                    ? Loc.T("Кликни в поле…", "Click box…")
-                    : Loc.T("🎯 Указать поле", "🎯 Pick box");
-            UpdateCalibrationLabel();
         }
 
         private void BuildUi()
@@ -490,10 +474,13 @@ namespace CodexTray
 
             TextBlock bufLbl = new TextBlock
             {
-                Text = Loc.T("+сек:", "+sec:"),
+                Text = Loc.T("Задержка, с:", "Delay, s:"),
                 FontFamily = Theme.UiFont, FontSize = 10.0,
                 Foreground = Theme.FreezeBrush(_palette.MutedText),
-                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 0)
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 0),
+                ToolTip = Loc.T(
+                    "Сколько секунд подождать после сброса лимита, чтобы сервер точно обновился",
+                    "Extra seconds to wait after limit reset so the server finishes resetting")
             };
             Grid.SetColumn(bufLbl, 2);
             msgRow.Children.Add(bufLbl);
@@ -506,7 +493,7 @@ namespace CodexTray
             msgRow.Children.Add(bufWrap);
             actSp.Children.Add(msgRow);
 
-            Grid methRow = new Grid { Margin = new Thickness(0, 0, 0, 5) };
+            Grid methRow = new Grid { Margin = new Thickness(0, 0, 0, 8) };
             methRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             methRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             methRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -518,7 +505,7 @@ namespace CodexTray
                 Padding = new Thickness(2)
             };
             StackPanel segSp = new StackPanel { Orientation = Orientation.Horizontal };
-            _modeUiPill = MakeSegPill(Loc.T("Окно Codex", "Codex UI"), delegate
+            _modeUiPill = MakeSegPill(Loc.T("Скрытно (UI)", "Stealth UI"), delegate
             {
                 _config.SendMethod = "ui"; _config.Save(); UpdateToggleHighlights();
             });
@@ -532,37 +519,16 @@ namespace CodexTray
             Grid.SetColumn(segMode, 0);
             methRow.Children.Add(segMode);
 
-            StackPanel calBtns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-            _calBtnText = new TextBlock
+            TextBlock autoHint = new TextBlock
             {
-                Text = _isCalibrating ? Loc.T("Кликни в поле…", "Click box…") : Loc.T("🎯 Указать поле", "🎯 Pick box"),
-                FontFamily = Theme.UiFont, FontSize = 9.8, Foreground = Theme.FreezeBrush(_palette.ValueText)
-            };
-            _calBtn = MakePillButton(_calBtnText, _palette.ButtonBg, _palette.CardBorder, new Thickness(7, 3, 7, 3), delegate
-            {
-                if (CalibrateRequested != null) CalibrateRequested();
-            });
-            _calBtn.Margin = new Thickness(0, 0, 4, 0);
-            calBtns.Children.Add(_calBtn);
-
-            TextBlock testTxt = new TextBlock { Text = Loc.T("👁 Точка", "👁 Test"), FontFamily = Theme.UiFont, FontSize = 9.8, Foreground = Theme.FreezeBrush(_palette.ValueText) };
-            Border testBtn = MakePillButton(testTxt, _palette.ButtonBg, _palette.CardBorder, new Thickness(7, 3, 7, 3), delegate
-            {
-                if (TestPointRequested != null) TestPointRequested();
-            });
-            calBtns.Children.Add(testBtn);
-            Grid.SetColumn(calBtns, 2);
-            methRow.Children.Add(calBtns);
-            actSp.Children.Add(methRow);
-
-            _calInfoText = new TextBlock
-            {
+                Text = Loc.T("● автоопределение", "● auto-detect"),
                 FontFamily = Theme.UiFont, FontSize = 9.4,
-                Foreground = Theme.FreezeBrush(_palette.MutedText),
-                Margin = new Thickness(2, 0, 0, 7)
+                Foreground = Theme.FreezeBrush(Color.FromRgb(0x34, 0xD3, 0x99)),
+                VerticalAlignment = VerticalAlignment.Center
             };
-            actSp.Children.Add(_calInfoText);
-            UpdateCalibrationLabel();
+            Grid.SetColumn(autoHint, 2);
+            methRow.Children.Add(autoHint);
+            actSp.Children.Add(methRow);
 
             _sendNowText = new TextBlock
             {
@@ -677,25 +643,6 @@ namespace CodexTray
                 _bufBox.Text = _config.BufferSec.ToString();
             }
             _config.Save();
-        }
-
-        private void UpdateCalibrationLabel()
-        {
-            if (_calInfoText == null) return;
-            if (_config.Calibrated)
-            {
-                _calInfoText.Text = Loc.T(
-                    string.Format("Поле ввода: откалибровано ({0}px справа, {1}px снизу)", _config.OffsetFromRight, _config.OffsetFromBottom),
-                    string.Format("Composer point: calibrated ({0}px right, {1}px bottom)", _config.OffsetFromRight, _config.OffsetFromBottom));
-                _calInfoText.Foreground = Theme.FreezeBrush(Color.FromRgb(0x34, 0xD3, 0x99));
-            }
-            else
-            {
-                _calInfoText.Text = Loc.T(
-                    string.Format("Поле ввода: по умолчанию ({0}px справа, {1}px снизу)", _config.OffsetFromRight, _config.OffsetFromBottom),
-                    string.Format("Composer point: default ({0}px right, {1}px bottom)", _config.OffsetFromRight, _config.OffsetFromBottom));
-                _calInfoText.Foreground = Theme.FreezeBrush(_palette.MutedText);
-            }
         }
 
         private Border MakeCard(Thickness pad, Thickness margin)
