@@ -609,22 +609,22 @@ namespace CodexTray
                 icon.Margin = new Thickness(0, 0, 6, 0);
                 row.Children.Add(icon);
 
+                TextBlock q5Tb = new TextBlock { FontFamily = Theme.UiFont, VerticalAlignment = VerticalAlignment.Center };
                 if (cfg.ShowLabels)
                 {
-                    row.Children.Add(new TextBlock
+                    q5Tb.Inlines.Add(new System.Windows.Documents.Run(Loc.T("5ч ", "5h "))
                     {
-                        Text = Loc.T("5ч ", "5h "),
-                        FontFamily = Theme.UiFont, FontSize = 11.0,
-                        Foreground = Theme.FreezeBrush(labelCol), VerticalAlignment = VerticalAlignment.Center
+                        FontSize = 11.0,
+                        Foreground = Theme.FreezeBrush(labelCol)
                     });
                 }
-
-                row.Children.Add(new TextBlock
+                q5Tb.Inlines.Add(new System.Windows.Documents.Run(pct5)
                 {
-                    Text = pct5,
-                    FontFamily = Theme.UiFont, FontSize = 12.2, FontWeight = FontWeights.SemiBold,
-                    Foreground = Theme.FreezeBrush(q5Color), VerticalAlignment = VerticalAlignment.Center
+                    FontSize = 12.2,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = Theme.FreezeBrush(q5Color)
                 });
+                row.Children.Add(q5Tb);
 
                 row.Children.Add(new Border
                 {
@@ -632,19 +632,18 @@ namespace CodexTray
                     Background = Theme.FreezeBrush(pal.Divider), VerticalAlignment = VerticalAlignment.Center
                 });
 
-                row.Children.Add(new TextBlock
+                TextBlock rstTb = new TextBlock { FontFamily = Theme.UiFont, VerticalAlignment = VerticalAlignment.Center };
+                rstTb.Inlines.Add(new System.Windows.Documents.Run("↻ ")
                 {
-                    Text = "↻ ",
-                    FontFamily = Theme.UiFont, FontSize = 11.2,
-                    Foreground = Theme.FreezeBrush(labelCol), VerticalAlignment = VerticalAlignment.Center
+                    FontSize = 11.2,
+                    Foreground = Theme.FreezeBrush(labelCol)
                 });
-
-                row.Children.Add(new TextBlock
+                rstTb.Inlines.Add(new System.Windows.Documents.Run(resetStr)
                 {
-                    Text = resetStr,
-                    FontFamily = Theme.UiFont, FontSize = 11.6,
-                    Foreground = Theme.FreezeBrush(textCol), VerticalAlignment = VerticalAlignment.Center
+                    FontSize = 11.6,
+                    Foreground = Theme.FreezeBrush(textCol)
                 });
+                row.Children.Add(rstTb);
 
                 host.Children.Add(row);
             }
@@ -659,21 +658,22 @@ namespace CodexTray
                     Background = Theme.FreezeBrush(q5Color), Margin = new Thickness(0, 0, 5, 0),
                     VerticalAlignment = VerticalAlignment.Center
                 });
+                TextBlock s1Tb = new TextBlock { FontFamily = Theme.UiFont, VerticalAlignment = VerticalAlignment.Center };
                 if (cfg.ShowLabels)
                 {
-                    r1.Children.Add(new TextBlock
+                    s1Tb.Inlines.Add(new System.Windows.Documents.Run(Loc.T("5ч ", "5h "))
                     {
-                        Text = Loc.T("5ч ", "5h "),
-                        FontFamily = Theme.UiFont, FontSize = 9.8, Foreground = Theme.FreezeBrush(labelCol),
-                        VerticalAlignment = VerticalAlignment.Center
+                        FontSize = 9.8,
+                        Foreground = Theme.FreezeBrush(labelCol)
                     });
                 }
-                r1.Children.Add(new TextBlock
+                s1Tb.Inlines.Add(new System.Windows.Documents.Run(pct5)
                 {
-                    Text = pct5,
-                    FontFamily = Theme.UiFont, FontSize = 10.6, FontWeight = FontWeights.SemiBold,
-                    Foreground = Theme.FreezeBrush(textCol), VerticalAlignment = VerticalAlignment.Center
+                    FontSize = 10.6,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = Theme.FreezeBrush(textCol)
                 });
+                r1.Children.Add(s1Tb);
                 sp.Children.Add(r1);
 
                 StackPanel r2 = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 1, 0, 0) };
@@ -683,21 +683,21 @@ namespace CodexTray
                     Background = Theme.FreezeBrush(q7Color), Margin = new Thickness(0, 0, 5, 0),
                     VerticalAlignment = VerticalAlignment.Center
                 });
+                TextBlock s2Tb = new TextBlock { FontFamily = Theme.UiFont, VerticalAlignment = VerticalAlignment.Center };
                 if (cfg.ShowLabels)
                 {
-                    r2.Children.Add(new TextBlock
+                    s2Tb.Inlines.Add(new System.Windows.Documents.Run(Loc.T("7д ", "7d "))
                     {
-                        Text = Loc.T("7д ", "7d "),
-                        FontFamily = Theme.UiFont, FontSize = 9.8, Foreground = Theme.FreezeBrush(labelCol),
-                        VerticalAlignment = VerticalAlignment.Center
+                        FontSize = 9.8,
+                        Foreground = Theme.FreezeBrush(labelCol)
                     });
                 }
-                r2.Children.Add(new TextBlock
+                s2Tb.Inlines.Add(new System.Windows.Documents.Run(cfg.ShowLabels ? pct7 : resetStr)
                 {
-                    Text = cfg.ShowLabels ? pct7 : resetStr,
-                    FontFamily = Theme.UiFont, FontSize = 10.4,
-                    Foreground = Theme.FreezeBrush(textCol), VerticalAlignment = VerticalAlignment.Center
+                    FontSize = 10.6,
+                    Foreground = Theme.FreezeBrush(textCol)
                 });
+                r2.Children.Add(s2Tb);
                 sp.Children.Add(r2);
 
                 host.Children.Add(sp);
