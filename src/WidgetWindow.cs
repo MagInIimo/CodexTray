@@ -20,6 +20,7 @@ namespace CodexTray
         private readonly Border _pillBorder;
         private readonly Grid _contentHost;
         private readonly uint _taskbarCreatedMsg;
+        private readonly uint _tempTrayDockUpdatedMsg;
 
         private bool _lastChromeValid;
         private bool _lastChromeHover;
@@ -49,6 +50,7 @@ namespace CodexTray
         public event Action ColorDialogRequested;
         public event Action ContinueNowRequested;
         public event Action TaskbarRecreated;
+        public event Action DockAnchorUpdated;
         public event Action DisplayChanged;
         public event Action ThemeChanged;
         public event Action ExitRequested;
@@ -59,6 +61,7 @@ namespace CodexTray
             _isLight = isLight;
             _palette = Palette.Create(isLight);
             _taskbarCreatedMsg = Interop.RegisterWindowMessage("TaskbarCreated");
+            _tempTrayDockUpdatedMsg = Interop.RegisterWindowMessage(Interop.MSG_TEMPTRAY_UPDATED);
 
             Title = "CodexTray";
             WindowStyle = WindowStyle.None;
@@ -133,6 +136,10 @@ namespace CodexTray
             if (_taskbarCreatedMsg != 0 && (uint)msg == _taskbarCreatedMsg)
             {
                 if (TaskbarRecreated != null) TaskbarRecreated();
+            }
+            if (_tempTrayDockUpdatedMsg != 0 && (uint)msg == _tempTrayDockUpdatedMsg)
+            {
+                if (DockAnchorUpdated != null) DockAnchorUpdated();
             }
             if (msg == Interop.WM_DISPLAYCHANGE || msg == Interop.WM_DPICHANGED)
             {

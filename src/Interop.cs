@@ -29,8 +29,14 @@ namespace CodexTray
         public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
         public const uint EVENT_SYSTEM_MINIMIZESTART = 0x0016;
         public const uint EVENT_SYSTEM_MINIMIZEEND = 0x0017;
+        public const uint EVENT_OBJECT_CLOAKED = 0x8017;
+        public const uint EVENT_OBJECT_UNCLOAKED = 0x8018;
         public const uint WINEVENT_OUTOFCONTEXT = 0x0000;
         public const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
+        public const int DOCK_PROP_BIAS = 0x10000;
+        public const string PROP_TEMPTRAY_LEFT = "TempTray_DockLeftPx";
+        public const string PROP_TEMPTRAY_TRAY_LEFT = "TempTray_DockTrayLeftPx";
+        public const string MSG_TEMPTRAY_UPDATED = "TempTray_DockUpdated_v1";
         private const int DWMWA_TRANSITIONS_FORCEDISABLED = 3;
         private const int DWMWA_CLOAKED = 14;
         private const uint GA_ROOT = 2;
@@ -145,11 +151,13 @@ namespace CodexTray
         private static IntPtr _cachedTempTrayHwnd = IntPtr.Zero;
         private static int _cachedTempTrayLeft = -1;
 
-        public static int FindTempTrayLeftIfOverlapping(RECT taskbarRect, int rightEdge)
+        public static int FindTempTrayLeftIfOverlapping(RECT taskbarRect, int trayLeft)
         {
-            // Place CodexTray cleanly to the left of TempTray — inspect TempTray's pill HWND even when hidden
-            // during fullscreen transitions so CodexTray never appears inside TempTray's slot and jumps sideways!
-            int bestLeft = rightEdge;
+            // Shared dock contract with TempTray v1.0.3+:
+            // Read TempTray's published target coordinates via GetPropW (+0x10000 bias so 0 = absent),
+            // even while TempTray is hidden or still at (130, 130) during startup in fullscreen!
+            // Compensate immediately if TrayNotifyWnd shifts before TempTray recalculates.
+            int bestLeft = trayLeft;
             bool foundAny = false;
             try
             {
@@ -157,20 +165,37 @@ namespace CodexTray
                 {
                     StringBuilder sb = new StringBuilder(64);
                     GetWindowText(h, sb, sb.Capacity);
-                    if (sb.ToString() == "TempTray")
+                    if (sb.ToString() != "TempTray") return true;
+
+                    long rawLeft = GetProp(h, PROP_TEMPTRAY_LEFT).ToInt64();
+                    long rawTray = GetProp(h, PROP_TEMPTRAY_TRAY_LEFT).ToInt64();
+                    if (rawLeft != 0 && rawTray != 0)
                     {
-                        RECT r;
-                        if (GetWindowRect(h, out r) &&
-                            r.Width > 20 && r.Height > 16 && r.Height <= 60 &&
-                            r.Top >= taskbarRect.Top - 10 && r.Bottom <= taskbarRect.Bottom + 10)
+                        int dockLeft = (int)(rawLeft - DOCK_PROP_BIAS);
+                        int dockTray = (int)(rawTray - DOCK_PROP_BIAS);
+                        int effectiveLeft = dockLeft + (trayLeft - dockTray);
+                        if (effectiveLeft > taskbarRect.Left + 200 && effectiveLeft < bestLeft)
                         {
-                            if (r.Left > taskbarRect.Left + 200 && r.Left < bestLeft)
-                            {
-                                bestLeft = r.Left;
-                                _cachedTempTrayHwnd = h;
-                                _cachedTempTrayLeft = r.Left;
-                                foundAny = true;
-                            }
+                            bestLeft = effectiveLeft;
+                            _cachedTempTrayHwnd = h;
+                            _cachedTempTrayLeft = effectiveLeft;
+                            foundAny = true;
+                        }
+                        return true;
+                    }
+
+                    // Fallback for older TempTray versions without dock properties
+                    RECT r;
+                    if (GetWindowRect(h, out r) &&
+                        r.Width > 20 && r.Height > 16 && r.Height <= 60 &&
+                        r.Top >= taskbarRect.Top - 10 && r.Bottom <= taskbarRect.Bottom + 10)
+                    {
+                        if (r.Left > taskbarRect.Left + 200 && r.Left < bestLeft)
+                        {
+                            bestLeft = r.Left;
+                            _cachedTempTrayHwnd = h;
+                            _cachedTempTrayLeft = r.Left;
+                            foundAny = true;
                         }
                     }
                     return true;
@@ -180,7 +205,7 @@ namespace CodexTray
 
             if (!foundAny && _cachedTempTrayHwnd != IntPtr.Zero)
             {
-                if (IsWindow(_cachedTempTrayHwnd) && _cachedTempTrayLeft > taskbarRect.Left + 200 && _cachedTempTrayLeft < rightEdge)
+                if (IsWindow(_cachedTempTrayHwnd) && _cachedTempTrayLeft > taskbarRect.Left + 200 && _cachedTempTrayLeft < trayLeft)
                     return _cachedTempTrayLeft;
                 _cachedTempTrayHwnd = IntPtr.Zero;
                 _cachedTempTrayLeft = -1;
@@ -291,6 +316,9 @@ namespace CodexTray
 
         [DllImport("user32.dll")]
         public static extern bool UnhookWinEvent(IntPtr hWinEventHook);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern IntPtr GetProp(IntPtr hWnd, string lpString);
 
         [DllImport("dwmapi.dll")]
         private static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
@@ -423,7 +451,7 @@ namespace CodexTray
                 using (Process p = Process.GetProcessById((int)pid))
                 {
                     string pn = (p.ProcessName ?? "").ToLowerInvariant();
-                    return pn == "startmenuexperiencehost" || pn == "searchhost" || pn == "shellexperiencehost";
+                    return pn == "startmenuexperiencehost" || pn == "searchhost" || pn == "searchapp" || pn == "shellexperiencehost";
                 }
             }
             catch { return false; }
@@ -448,8 +476,9 @@ namespace CodexTray
             return GetAncestor(hit, GA_ROOT) == taskbarHwnd;
         }
 
-        public static bool IsTaskbarHiddenOrObscured(IntPtr taskbarHwnd, RECT taskbarRect, bool checkFullscreen, bool prevHidden, uint myPid)
+        public static bool IsTaskbarHiddenOrObscured(IntPtr taskbarHwnd, RECT taskbarRect, bool checkFullscreen, bool prevHidden, uint myPid, out bool isStartOverlay)
         {
+            isStartOverlay = false;
             if (taskbarHwnd == IntPtr.Zero || !IsWindowVisible(taskbarHwnd)) return true;
             IntPtr hMon = MonitorFromWindow(taskbarHwnd, MONITOR_DEFAULTTOPRIMARY);
             MONITORINFO mi = new MONITORINFO();
@@ -485,10 +514,11 @@ namespace CodexTray
             GetClassName(fg, _clsBuf, _clsBuf.Capacity);
             string clsName = _clsBuf.ToString();
             if (IsDesktopOnlyClass(clsName)) { _lastFullscreenHwnd = IntPtr.Zero; return false; }
-            if (clsName == "Windows.UI.Core.CoreWindow" && IsStartOrSearchShellHost(fg))
+            if ((clsName == "Windows.UI.Core.CoreWindow" || clsName == "XamlExplorerHostIslandWindow") && IsStartOrSearchShellHost(fg))
             {
-                // User pressed Win / Search while the taskbar is physically visible on screen — show immediately!
-                _lastFullscreenHwnd = IntPtr.Zero;
+                // User pressed Win / Search while the taskbar is physically visible — show in 0 ms!
+                // Do NOT clear _lastFullscreenHwnd so closing Start Menu over a fullscreen game hides right back.
+                isStartOverlay = true;
                 return false;
             }
             if (!IsWindowVisible(fg) || IsIconic(fg) || IsWindowCloaked(fg)) return false;

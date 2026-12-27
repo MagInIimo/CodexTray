@@ -229,7 +229,16 @@ namespace CodexTray
         private string _codexExe;
         private IntPtr _fgHook;
         private IntPtr _minHook;
+        private IntPtr _cloakHook;
         private Interop.WinEventDelegate _fgHookProc;
+        private bool _hasPendingShow;
+        private int _pendingX;
+        private int _pendingY;
+        private int _pendingW;
+        private int _pendingH;
+        private IntPtr _pendingTbHwnd;
+        private DateTime _pendingShowSince = DateTime.MinValue;
+        private IntPtr _lastTaskbarHwnd;
         private DateTime _popupOpenedUtc = DateTime.MinValue;
         private DateTime _popupClosedUtc = DateTime.MinValue;
         private IntPtr _popupOpenedFg = IntPtr.Zero;
@@ -271,6 +280,7 @@ namespace CodexTray
             _widget.ColorDialogRequested += ShowColorDialog;
             _widget.ContinueNowRequested += delegate { TriggerManualSend(); };
             _widget.TaskbarRecreated += delegate { PositionWidget(true); };
+            _widget.DockAnchorUpdated += delegate { PositionWidget(false); };
             _widget.DisplayChanged += delegate { PositionWidget(true); };
             _widget.ThemeChanged += delegate { _popup.SetTheme(Interop.IsSystemLightTheme()); };
             _widget.ExitRequested += Shutdown;
@@ -309,7 +319,7 @@ namespace CodexTray
                 else if (_popup.IsVisible) _popup.UpdateSnapshot(_lastSnapshot);
             };
 
-            _posTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+            _posTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
             _posTimer.Tick += delegate { PositionWidget(false); };
 
             _delayedSyncTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
@@ -349,6 +359,9 @@ namespace CodexTray
             _minHook = Interop.SetWinEventHook(
                 Interop.EVENT_SYSTEM_MINIMIZESTART, Interop.EVENT_SYSTEM_MINIMIZEEND,
                 IntPtr.Zero, _fgHookProc, 0, 0, hookFlags);
+            _cloakHook = Interop.SetWinEventHook(
+                Interop.EVENT_OBJECT_CLOAKED, Interop.EVENT_OBJECT_UNCLOAKED,
+                IntPtr.Zero, _fgHookProc, 0, 0, hookFlags);
 
             _pollTimer.Start();
             _posTimer.Start();
@@ -373,18 +386,24 @@ namespace CodexTray
         private void OnWinEvent(IntPtr hHook, uint ev, IntPtr hwnd, int obj, int child, uint tid, uint time)
         {
             if (_shuttingDown) return;
-            // React immediately on the message loop thread, plus quick follow-up bursts while Start Menu/taskbar animates
-            PositionWidget(false);
-            _syncBurstStep = 0;
-            _delayedSyncTimer.Stop();
-            _delayedSyncTimer.Interval = TimeSpan.FromMilliseconds(40);
-            _delayedSyncTimer.Start();
+            bool isCloak = (ev == Interop.EVENT_OBJECT_CLOAKED || ev == Interop.EVENT_OBJECT_UNCLOAKED);
+            if (isCloak && (obj != 0 || child != 0)) return;
 
-            if (_popup.IsVisible && (DateTime.UtcNow - _popupOpenedUtc).TotalMilliseconds >= 260)
+            PositionWidget(false);
+            // Only start a burst sync for foreground/minimize changes so unrelated cloak/uncloak events never stall show settle
+            if (!isCloak)
             {
-                uint fgPid;
-                Interop.GetWindowThreadProcessId(hwnd, out fgPid);
-                if (fgPid != _myPid) ClosePopup();
+                _syncBurstStep = 0;
+                _delayedSyncTimer.Stop();
+                _delayedSyncTimer.Interval = TimeSpan.FromMilliseconds(40);
+                _delayedSyncTimer.Start();
+
+                if (_popup.IsVisible && (DateTime.UtcNow - _popupOpenedUtc).TotalMilliseconds >= 260)
+                {
+                    uint fgPid;
+                    Interop.GetWindowThreadProcessId(hwnd, out fgPid);
+                    if (fgPid != _myPid) ClosePopup();
+                }
             }
         }
 
@@ -625,9 +644,11 @@ namespace CodexTray
             IntPtr myHwnd = new System.Windows.Interop.WindowInteropHelper(_widget).Handle;
             if (myHwnd == IntPtr.Zero) return;
 
-            bool hidden = Interop.IsTaskbarHiddenOrObscured(taskbarHwnd, tbRect, _config.HideInFullscreen, _hiddenForFullscreen, _myPid);
+            bool isStartOverlay;
+            bool hidden = Interop.IsTaskbarHiddenOrObscured(taskbarHwnd, tbRect, _config.HideInFullscreen, _hiddenForFullscreen, _myPid, out isStartOverlay);
             if (hidden)
             {
+                _hasPendingShow = false;
                 if (!_hiddenForFullscreen || _widgetVisible || force)
                 {
                     _hiddenForFullscreen = true;
@@ -650,18 +671,54 @@ namespace CodexTray
             int y = tbRect.Top + (tbRect.Height - pxH) / 2;
 
             bool wasHidden = !_widgetVisible;
-            bool moved = (x != _lastX || y != _lastY || pxW != _lastW || pxH != _lastH);
+            if (wasHidden && !force && !isStartOverlay)
+            {
+                // Shared 100 ms fullscreen-exit settle (matching TempTray v1.0.3):
+                // Wait until both tbRect/trayRect and target position stop moving, then reveal atomically in 1 frame.
+                // Start Menu / Search (isStartOverlay == true) bypasses settle and shows in 0 ms!
+                DateTime now = DateTime.UtcNow;
+                bool sameTarget = _hasPendingShow &&
+                    x == _pendingX && y == _pendingY &&
+                    pxW == _pendingW && pxH == _pendingH &&
+                    taskbarHwnd == _pendingTbHwnd;
+                if (!sameTarget)
+                {
+                    _hasPendingShow = true;
+                    _pendingX = x; _pendingY = y; _pendingW = pxW; _pendingH = pxH;
+                    _pendingTbHwnd = taskbarHwnd;
+                    _pendingShowSince = now;
+                    _syncBurstStep = 0;
+                    _delayedSyncTimer.Stop();
+                    _delayedSyncTimer.Interval = TimeSpan.FromMilliseconds(40);
+                    _delayedSyncTimer.Start();
+                    return;
+                }
+                if ((now - _pendingShowSince).TotalMilliseconds < 100.0)
+                {
+                    if (!_delayedSyncTimer.IsEnabled)
+                    {
+                        _syncBurstStep = 0;
+                        _delayedSyncTimer.Interval = TimeSpan.FromMilliseconds(40);
+                        _delayedSyncTimer.Start();
+                    }
+                    return;
+                }
+            }
+            _hasPendingShow = false;
+
+            bool moved = force || x != _lastX || y != _lastY || pxW != _lastW || pxH != _lastH || taskbarHwnd != _lastTaskbarHwnd;
             bool needTop = wasHidden || force || !Interop.IsWindowAboveAnother(myHwnd, taskbarHwnd);
             if (!moved && !needTop) return;
 
-            _lastX = x; _lastY = y; _lastW = pxW; _lastH = pxH; _widgetVisible = true;
+            _lastX = x; _lastY = y; _lastW = pxW; _lastH = pxH; _lastTaskbarHwnd = taskbarHwnd; _widgetVisible = true;
             if (wasHidden)
             {
-                // Move & size WHILE hidden first, then reveal in place so there is zero slide/resize flicker
+                // Move & size WHILE hidden first, then reveal in place in a single frame
                 if (moved)
                 {
                     Interop.SetWindowPos(myHwnd, Interop.HWND_TOPMOST, x, y, pxW, pxH,
                         Interop.SWP_NOACTIVATE);
+                    _widget.UpdateLayout();
                 }
                 Interop.SetWindowPos(myHwnd, Interop.HWND_TOPMOST, 0, 0, 0, 0,
                     Interop.SWP_NOMOVE | Interop.SWP_NOSIZE | Interop.SWP_NOACTIVATE | Interop.SWP_SHOWWINDOW);
@@ -812,6 +869,7 @@ namespace CodexTray
             try { _pollTimer.Stop(); _posTimer.Stop(); _delayedSyncTimer.Stop(); _dismissTimer.Stop(); } catch { }
             try { if (_fgHook != IntPtr.Zero) Interop.UnhookWinEvent(_fgHook); } catch { }
             try { if (_minHook != IntPtr.Zero) Interop.UnhookWinEvent(_minHook); } catch { }
+            try { if (_cloakHook != IntPtr.Zero) Interop.UnhookWinEvent(_cloakHook); } catch { }
             try { _popup.Close(); _widget.Close(); } catch { }
             try { _exitSignal.Close(); } catch { }
             _app.Shutdown();
