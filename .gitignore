@@ -1,0 +1,5 @@
+dist/
+assets/app.ico
+*.tmp
+*.log
+*.zip

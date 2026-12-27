@@ -1,0 +1,777 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Web.Script.Serialization;
+
+namespace CodexTray
+{
+    public enum ThreadStateKind
+    {
+        Idle = 0,
+        Working = 1,
+        Limit5h = 2,
+        LongLimit = 3,
+        Completed = 4,
+        Aborted = 5
+    }
+
+    public sealed class ThreadInfo
+    {
+        public string Id { get; set; }
+        public string Title { get; set; }
+        public string Project { get; set; }
+        public string Cwd { get; set; }
+        public string FilePath { get; set; }
+        public DateTime LastWriteUtc { get; set; }
+        public ThreadStateKind State { get; set; }
+        public bool InProgress { get; set; }
+        public bool HitLimit { get; set; }
+        public long? RetryEpoch { get; set; }
+        public string LastStartedTs { get; set; }
+        public string LastCompleteTs { get; set; }
+        public string LastAbortedTs { get; set; }
+        public string ErrorMessage { get; set; }
+    }
+
+    public sealed class CodexSnapshot
+    {
+        public bool HasRateLimits { get; set; }
+        public double Used5hPct { get; set; }
+        public long? Reset5hEpoch { get; set; }
+        public double UsedWeeklyPct { get; set; }
+        public long? ResetWeeklyEpoch { get; set; }
+        public bool WeeklyBlocked { get; set; }
+        public string PlanType { get; set; }
+        public long? EffectiveResetEpoch { get; set; }
+        public bool AnySelectedWorking { get; set; }
+        public bool AnySelectedLimit5h { get; set; }
+        public List<ThreadInfo> Threads { get; set; }
+        public float[] Remaining5hHistory { get; set; }
+        public float[] Used5hHistory { get; set; }
+        public DateTime UpdatedUtc { get; set; }
+
+        public CodexSnapshot()
+        {
+            Threads = new List<ThreadInfo>();
+            Remaining5hHistory = new float[0];
+            Used5hHistory = new float[0];
+            UpdatedUtc = DateTime.UtcNow;
+        }
+
+        public double Remaining5hPct
+        {
+            get
+            {
+                if (!HasRateLimits) return 100.0;
+                long now = CodexMonitor.NowEpoch();
+                if (Reset5hEpoch.HasValue && now >= Reset5hEpoch.Value) return 100.0;
+                double r = 100.0 - Used5hPct;
+                return r < 0 ? 0 : (r > 100 ? 100 : r);
+            }
+        }
+
+        public double RemainingWeeklyPct
+        {
+            get
+            {
+                if (!HasRateLimits) return 100.0;
+                double r = 100.0 - UsedWeeklyPct;
+                return r < 0 ? 0 : (r > 100 ? 100 : r);
+            }
+        }
+    }
+
+    public sealed class CodexMonitor
+    {
+        private sealed class RolloutCacheEntry
+        {
+            public long Offset;
+            public string LastStartedTs;
+            public string LastCompleteTs;
+            public string LastCompleteErrMsg;
+            public string LastCompleteErrCode;
+            public string LastAbortedTs;
+            public double? Used5h;
+            public long? Reset5h;
+            public double? Used7d;
+            public long? Reset7d;
+            public string PlanType;
+            public DateTime? LastRlTs;
+        }
+
+        private sealed class MetaCacheEntry
+        {
+            public string Id;
+            public string Cwd;
+            public bool IsSubagent;
+        }
+
+        private readonly string _sessionsDir;
+        private readonly string _indexPath;
+        private readonly Dictionary<string, RolloutCacheEntry> _rolloutCache = new Dictionary<string, RolloutCacheEntry>();
+        private readonly Dictionary<string, MetaCacheEntry> _metaCache = new Dictionary<string, MetaCacheEntry>();
+        private readonly List<float> _remHistory = new List<float>();
+        private readonly List<float> _usedHistory = new List<float>();
+        private readonly JavaScriptSerializer _ser = new JavaScriptSerializer();
+        private DateTime _lastListScanUtc = DateTime.MinValue;
+        private List<FileInfo> _cachedFiles = new List<FileInfo>();
+        private Dictionary<string, string> _cachedNames = new Dictionary<string, string>();
+        private int _historyCap = 60;
+        private double _lastRecordedUsed = -1;
+        private DateTime _lastHistoryPushUtc = DateTime.MinValue;
+
+        public CodexMonitor()
+        {
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string codexHome = Path.Combine(home, ".codex");
+            _sessionsDir = Path.Combine(codexHome, "sessions");
+            _indexPath = Path.Combine(codexHome, "session_index.jsonl");
+            _ser.MaxJsonLength = 8 * 1024 * 1024;
+        }
+
+        public static long NowEpoch()
+        {
+            return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
+        }
+
+        public static DateTime EpochToLocal(long epoch)
+        {
+            DateTime utc = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(epoch);
+            return utc.ToLocalTime();
+        }
+
+        public void SetHistoryCapacity(int cap)
+        {
+            _historyCap = Math.Max(20, Math.Min(180, cap));
+        }
+
+        public CodexSnapshot Poll(AppConfig cfg, bool forceRescanFiles)
+        {
+            CodexSnapshot snap = new CodexSnapshot();
+            long now = NowEpoch();
+
+            if (forceRescanFiles || (DateTime.UtcNow - _lastListScanUtc).TotalSeconds >= 12.0 || _cachedFiles.Count == 0)
+            {
+                _lastListScanUtc = DateTime.UtcNow;
+                _cachedNames = ReadSessionNames();
+                _cachedFiles = FindRecentRollouts(45);
+            }
+
+            if (_cachedFiles.Count == 0)
+                return snap;
+
+            DateTime? freshestRlTs = null;
+            double? freshUsed5 = null;
+            long? freshReset5 = null;
+            double? freshUsed7 = null;
+            long? freshReset7 = null;
+            string freshPlan = null;
+
+            for (int i = 0; i < _cachedFiles.Count; i++)
+            {
+                FileInfo fi = _cachedFiles[i];
+                string path = fi.FullName;
+
+                MetaCacheEntry meta = GetMeta(path);
+                bool needRl = i < 12;
+                if (meta.IsSubagent && !needRl) continue;
+                RolloutCacheEntry entry = UpdateRolloutCache(path, needRl || i < 25);
+
+                if (entry.LastRlTs.HasValue && (entry.Used5h.HasValue || entry.Used7d.HasValue))
+                {
+                    if (!freshestRlTs.HasValue || entry.LastRlTs.Value > freshestRlTs.Value)
+                    {
+                        freshestRlTs = entry.LastRlTs;
+                        freshUsed5 = entry.Used5h;
+                        freshReset5 = entry.Reset5h;
+                        freshUsed7 = entry.Used7d;
+                        freshReset7 = entry.Reset7d;
+                        freshPlan = entry.PlanType;
+                    }
+                }
+
+                if (meta.IsSubagent) continue;
+
+                string tid = meta.Id;
+                if (string.IsNullOrEmpty(tid))
+                {
+                    Match m = Regex.Match(fi.Name, @"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})");
+                    if (m.Success) tid = m.Groups[1].Value;
+                    else continue;
+                }
+
+                string title;
+                if (!_cachedNames.TryGetValue(tid, out title) || string.IsNullOrWhiteSpace(title))
+                    continue;
+                if (title == "Guardian review") continue;
+
+                DateTime? startedDt = ParseIsoUtc(entry.LastStartedTs);
+                DateTime? completeDt = ParseIsoUtc(entry.LastCompleteTs);
+                DateTime? abortedDt = ParseIsoUtc(entry.LastAbortedTs);
+                DateTime? endedDt = completeDt;
+                if (abortedDt.HasValue && (!endedDt.HasValue || abortedDt.Value > endedDt.Value))
+                    endedDt = abortedDt;
+
+                bool inProgress = startedDt.HasValue && (!endedDt.HasValue || startedDt.Value > endedDt.Value);
+                bool endedByComplete = !inProgress && completeDt.HasValue && endedDt.HasValue && completeDt.Value == endedDt.Value;
+                bool hitLimit = endedByComplete && IsUsageLimitError(entry.LastCompleteErrCode, entry.LastCompleteErrMsg);
+                long? retryEpoch = hitLimit ? ParseRetryEpoch(entry.LastCompleteErrMsg) : null;
+
+                ThreadInfo ti = new ThreadInfo();
+                ti.Id = tid;
+                ti.Title = title;
+                ti.Cwd = meta.Cwd ?? "";
+                ti.Project = string.IsNullOrEmpty(ti.Cwd) ? "" : Path.GetFileName(ti.Cwd.TrimEnd('\\', '/'));
+                ti.FilePath = path;
+                ti.LastWriteUtc = fi.LastWriteTimeUtc;
+                ti.InProgress = inProgress;
+                ti.HitLimit = hitLimit;
+                ti.RetryEpoch = retryEpoch;
+                ti.LastStartedTs = entry.LastStartedTs;
+                ti.LastCompleteTs = entry.LastCompleteTs;
+                ti.LastAbortedTs = entry.LastAbortedTs;
+                ti.ErrorMessage = entry.LastCompleteErrMsg;
+
+                snap.Threads.Add(ti);
+                if (snap.Threads.Count >= 20) break;
+            }
+
+            if (freshUsed5.HasValue || freshUsed7.HasValue)
+            {
+                snap.HasRateLimits = true;
+                snap.Used5hPct = freshUsed5.HasValue ? freshUsed5.Value : 0;
+                snap.Reset5hEpoch = freshReset5;
+                snap.UsedWeeklyPct = freshUsed7.HasValue ? freshUsed7.Value : 0;
+                snap.ResetWeeklyEpoch = freshReset7;
+                snap.PlanType = freshPlan;
+                snap.WeeklyBlocked = freshUsed7.HasValue && freshUsed7.Value >= 99.9 &&
+                                     (!freshReset7.HasValue || freshReset7.Value > now);
+
+                // Push history point when value changes or every 30s (clean sparkline even when idle!)
+                if ((DateTime.UtcNow - _lastHistoryPushUtc).TotalSeconds >= 20.0 ||
+                    Math.Abs(snap.Used5hPct - _lastRecordedUsed) >= 0.5 ||
+                    _remHistory.Count == 0)
+                {
+                    _lastHistoryPushUtc = DateTime.UtcNow;
+                    _lastRecordedUsed = snap.Used5hPct;
+                    _remHistory.Add((float)snap.Remaining5hPct);
+                    _usedHistory.Add((float)snap.Used5hPct);
+                    while (_remHistory.Count > _historyCap) _remHistory.RemoveAt(0);
+                    while (_usedHistory.Count > _historyCap) _usedHistory.RemoveAt(0);
+                }
+            }
+
+            snap.Remaining5hHistory = _remHistory.ToArray();
+            snap.Used5hHistory = _usedHistory.ToArray();
+
+            HashSet<string> selected = new HashSet<string>(cfg.SelectedThreadIds ?? new List<string>());
+            long? selLimitReset = null;
+
+            for (int i = 0; i < snap.Threads.Count; i++)
+            {
+                ThreadInfo ti = snap.Threads[i];
+                long? eff = ComputeEffectiveReset(ti, snap);
+                bool isLong = snap.WeeklyBlocked || (ti.HitLimit && eff.HasValue && (eff.Value - now) > 6 * 3600);
+
+                if (ti.InProgress) ti.State = ThreadStateKind.Working;
+                else if (isLong) ti.State = ThreadStateKind.LongLimit;
+                else if (ti.HitLimit) ti.State = ThreadStateKind.Limit5h;
+                else if (!string.IsNullOrEmpty(ti.LastCompleteTs) && (string.IsNullOrEmpty(ti.LastAbortedTs) || string.CompareOrdinal(ti.LastCompleteTs, ti.LastAbortedTs) >= 0))
+                    ti.State = ThreadStateKind.Completed;
+                else if (!string.IsNullOrEmpty(ti.LastAbortedTs)) ti.State = ThreadStateKind.Aborted;
+                else ti.State = ThreadStateKind.Idle;
+
+                if (selected.Contains(ti.Id))
+                {
+                    if (ti.State == ThreadStateKind.Working) snap.AnySelectedWorking = true;
+                    if (ti.State == ThreadStateKind.Limit5h)
+                    {
+                        snap.AnySelectedLimit5h = true;
+                        if (eff.HasValue && (!selLimitReset.HasValue || eff.Value < selLimitReset.Value))
+                            selLimitReset = eff;
+                    }
+                }
+            }
+
+            snap.EffectiveResetEpoch = selLimitReset.HasValue ? selLimitReset : snap.Reset5hEpoch;
+            return snap;
+        }
+
+        public static long? ComputeEffectiveReset(ThreadInfo ti, CodexSnapshot snap)
+        {
+            long? reset5 = snap != null ? snap.Reset5hEpoch : null;
+            long? retry = ti != null ? ti.RetryEpoch : null;
+            if (reset5.HasValue && retry.HasValue)
+                return Math.Abs(reset5.Value - retry.Value) <= 120 ? reset5.Value : retry.Value;
+            if (retry.HasValue) return retry.Value;
+            if (reset5.HasValue) return reset5.Value;
+            return null;
+        }
+
+        public ThreadInfo RefreshSingleThread(ThreadInfo ti)
+        {
+            if (ti == null || string.IsNullOrEmpty(ti.FilePath)) return ti;
+            RolloutCacheEntry entry = UpdateRolloutCache(ti.FilePath, true);
+            DateTime? startedDt = ParseIsoUtc(entry.LastStartedTs);
+            DateTime? completeDt = ParseIsoUtc(entry.LastCompleteTs);
+            DateTime? abortedDt = ParseIsoUtc(entry.LastAbortedTs);
+            DateTime? endedDt = completeDt;
+            if (abortedDt.HasValue && (!endedDt.HasValue || abortedDt.Value > endedDt.Value))
+                endedDt = abortedDt;
+
+            ThreadInfo copy = new ThreadInfo();
+            copy.Id = ti.Id;
+            copy.Title = ti.Title;
+            copy.Cwd = ti.Cwd;
+            copy.Project = ti.Project;
+            copy.FilePath = ti.FilePath;
+            copy.LastStartedTs = entry.LastStartedTs;
+            copy.LastCompleteTs = entry.LastCompleteTs;
+            copy.LastAbortedTs = entry.LastAbortedTs;
+            copy.InProgress = startedDt.HasValue && (!endedDt.HasValue || startedDt.Value > endedDt.Value);
+            return copy;
+        }
+
+        private List<FileInfo> FindRecentRollouts(int limit)
+        {
+            List<FileInfo> list = new List<FileInfo>();
+            if (!Directory.Exists(_sessionsDir)) return list;
+            try
+            {
+                string[] files = Directory.GetFiles(_sessionsDir, "rollout-*.jsonl", SearchOption.AllDirectories);
+                for (int i = 0; i < files.Length; i++)
+                {
+                    try { list.Add(new FileInfo(files[i])); } catch { }
+                }
+                list.Sort(delegate(FileInfo a, FileInfo b) { return b.LastWriteTimeUtc.CompareTo(a.LastWriteTimeUtc); });
+                if (list.Count > limit) list.RemoveRange(limit, list.Count - limit);
+            }
+            catch { }
+            return list;
+        }
+
+        private Dictionary<string, string> ReadSessionNames()
+        {
+            Dictionary<string, string> names = new Dictionary<string, string>();
+            if (!File.Exists(_indexPath)) return names;
+            try
+            {
+                string[] lines = File.ReadAllLines(_indexPath, Encoding.UTF8);
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    string line = lines[i];
+                    if (string.IsNullOrWhiteSpace(line)) continue;
+                    try
+                    {
+                        Dictionary<string, object> obj = _ser.Deserialize<Dictionary<string, object>>(line);
+                        if (obj == null) continue;
+                        if (obj.ContainsKey("id") && obj.ContainsKey("thread_name"))
+                        {
+                            string id = Convert.ToString(obj["id"]);
+                            string nm = Convert.ToString(obj["thread_name"]);
+                            if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(nm))
+                                names[id] = nm;
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+            return names;
+        }
+
+        private MetaCacheEntry GetMeta(string path)
+        {
+            MetaCacheEntry entry;
+            if (_metaCache.TryGetValue(path, out entry)) return entry;
+
+            entry = new MetaCacheEntry();
+            try
+            {
+                using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (StreamReader sr = new StreamReader(fs, Encoding.UTF8))
+                {
+                    string first = sr.ReadLine();
+                    if (!string.IsNullOrEmpty(first))
+                    {
+                        Dictionary<string, object> obj = _ser.Deserialize<Dictionary<string, object>>(first);
+                        if (obj != null && obj.ContainsKey("payload"))
+                        {
+                            Dictionary<string, object> pl = obj["payload"] as Dictionary<string, object>;
+                            if (pl != null)
+                            {
+                                if (pl.ContainsKey("id") && pl["id"] != null)
+                                    entry.Id = Convert.ToString(pl["id"]);
+                                if (pl.ContainsKey("cwd") && pl["cwd"] != null)
+                                    entry.Cwd = Convert.ToString(pl["cwd"]);
+                                if (pl.ContainsKey("source") && pl["source"] is Dictionary<string, object>)
+                                {
+                                    Dictionary<string, object> src = (Dictionary<string, object>)pl["source"];
+                                    if (src.ContainsKey("subagent")) entry.IsSubagent = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            _metaCache[path] = entry;
+            return entry;
+        }
+
+        private static bool ContainsBytes(byte[] hay, int start, int len, byte[] needle)
+        {
+            int nLen = needle.Length;
+            if (nLen == 0 || len < nLen) return false;
+            int end = start + len - nLen;
+            byte first = needle[0];
+            for (int i = start; i <= end; i++)
+            {
+                if (hay[i] != first) continue;
+                bool match = true;
+                for (int j = 1; j < nLen; j++)
+                {
+                    if (hay[i + j] != needle[j]) { match = false; break; }
+                }
+                if (match) return true;
+            }
+            return false;
+        }
+
+        private static readonly byte[] K_STARTED = Encoding.ASCII.GetBytes("\"task_started\"");
+        private static readonly byte[] K_COMPLETE = Encoding.ASCII.GetBytes("\"task_complete\"");
+        private static readonly byte[] K_ABORTED = Encoding.ASCII.GetBytes("\"turn_aborted\"");
+        private static readonly byte[] K_RATELIM = Encoding.ASCII.GetBytes("\"rate_limits\"");
+
+        private RolloutCacheEntry UpdateRolloutCache(string path, bool forceCheck)
+        {
+            RolloutCacheEntry entry;
+            if (!_rolloutCache.TryGetValue(path, out entry))
+            {
+                entry = new RolloutCacheEntry();
+                _rolloutCache[path] = entry;
+            }
+
+            long size;
+            try
+            {
+                FileInfo fi = new FileInfo(path);
+                if (!fi.Exists) return entry;
+                size = fi.Length;
+            }
+            catch { return entry; }
+
+            if (size < entry.Offset)
+            {
+                entry = new RolloutCacheEntry();
+                _rolloutCache[path] = entry;
+            }
+            if (size == entry.Offset)
+                return entry;
+
+            // Stream in 64 KB chunks; skip huge lines (>256 KB, e.g. base64 images) without allocating strings!
+            try
+            {
+                using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    fs.Seek(entry.Offset, SeekOrigin.Begin);
+                    byte[] buf = new byte[65536];
+                    MemoryStream lineBuf = new MemoryStream(4096);
+                    bool skippingHuge = false;
+                    long pos = entry.Offset;
+                    long lastCommittedPos = entry.Offset;
+
+                    int n;
+                    while ((n = fs.Read(buf, 0, buf.Length)) > 0)
+                    {
+                        int segStart = 0;
+                        for (int i = 0; i < n; i++)
+                        {
+                            if (buf[i] == (byte)'\n')
+                            {
+                                int segLen = i - segStart;
+                                long lineEndPos = pos + i + 1;
+                                if (!skippingHuge)
+                                {
+                                    if (lineBuf.Length == 0)
+                                    {
+                                        if (segLen > 20 &&
+                                            (ContainsBytes(buf, segStart, segLen, K_STARTED) ||
+                                             ContainsBytes(buf, segStart, segLen, K_COMPLETE) ||
+                                             ContainsBytes(buf, segStart, segLen, K_ABORTED) ||
+                                             ContainsBytes(buf, segStart, segLen, K_RATELIM)))
+                                        {
+                                            ProcessEventLine(Encoding.UTF8.GetString(buf, segStart, segLen), entry);
+                                        }
+                                    }
+                                    else if (lineBuf.Length + segLen <= 262144)
+                                    {
+                                        lineBuf.Write(buf, segStart, segLen);
+                                        byte[] lb = lineBuf.GetBuffer();
+                                        int lLen = (int)lineBuf.Length;
+                                        if (lLen > 20 &&
+                                            (ContainsBytes(lb, 0, lLen, K_STARTED) ||
+                                             ContainsBytes(lb, 0, lLen, K_COMPLETE) ||
+                                             ContainsBytes(lb, 0, lLen, K_ABORTED) ||
+                                             ContainsBytes(lb, 0, lLen, K_RATELIM)))
+                                        {
+                                            ProcessEventLine(Encoding.UTF8.GetString(lb, 0, lLen), entry);
+                                        }
+                                    }
+                                }
+                                lineBuf.SetLength(0);
+                                skippingHuge = false;
+                                lastCommittedPos = lineEndPos;
+                                segStart = i + 1;
+                            }
+                        }
+
+                        if (!skippingHuge && segStart < n)
+                        {
+                            int rem = n - segStart;
+                            if (lineBuf.Length + rem > 262144)
+                            {
+                                lineBuf.SetLength(0);
+                                skippingHuge = true;
+                            }
+                            else
+                            {
+                                lineBuf.Write(buf, segStart, rem);
+                            }
+                        }
+                        pos += n;
+                    }
+
+                    entry.Offset = lastCommittedPos;
+                }
+            }
+            catch { }
+
+            return entry;
+        }
+
+        private void ProcessEventLine(string line, RolloutCacheEntry entry)
+        {
+            try
+            {
+                Dictionary<string, object> obj = _ser.Deserialize<Dictionary<string, object>>(line);
+                if (obj == null) return;
+                string ts = obj.ContainsKey("timestamp") ? Convert.ToString(obj["timestamp"]) : null;
+                string type = obj.ContainsKey("type") ? Convert.ToString(obj["type"]) : null;
+                if (!obj.ContainsKey("payload")) return;
+                Dictionary<string, object> pl = obj["payload"] as Dictionary<string, object>;
+                if (pl == null) return;
+
+                if (pl.ContainsKey("rate_limits") && pl["rate_limits"] is Dictionary<string, object>)
+                {
+                    Dictionary<string, object> rl = (Dictionary<string, object>)pl["rate_limits"];
+                    DateTime? rlDt = ParseIsoUtc(ts);
+                    bool hasData = false;
+                    if (rl.ContainsKey("primary") && rl["primary"] is Dictionary<string, object>)
+                    {
+                        Dictionary<string, object> p = (Dictionary<string, object>)rl["primary"];
+                        if (p.ContainsKey("used_percent") && p["used_percent"] != null)
+                        {
+                            entry.Used5h = Convert.ToDouble(p["used_percent"], CultureInfo.InvariantCulture);
+                            hasData = true;
+                        }
+                        if (p.ContainsKey("resets_at") && p["resets_at"] != null)
+                            entry.Reset5h = Convert.ToInt64(p["resets_at"], CultureInfo.InvariantCulture);
+                    }
+                    if (rl.ContainsKey("secondary") && rl["secondary"] is Dictionary<string, object>)
+                    {
+                        Dictionary<string, object> s = (Dictionary<string, object>)rl["secondary"];
+                        if (s.ContainsKey("used_percent") && s["used_percent"] != null)
+                        {
+                            entry.Used7d = Convert.ToDouble(s["used_percent"], CultureInfo.InvariantCulture);
+                            hasData = true;
+                        }
+                        if (s.ContainsKey("resets_at") && s["resets_at"] != null)
+                            entry.Reset7d = Convert.ToInt64(s["resets_at"], CultureInfo.InvariantCulture);
+                    }
+                    if (rl.ContainsKey("plan_type") && rl["plan_type"] != null)
+                        entry.PlanType = Convert.ToString(rl["plan_type"]);
+                    if (hasData && rlDt.HasValue)
+                        entry.LastRlTs = rlDt;
+                }
+
+                if (type == "event_msg" && pl.ContainsKey("type"))
+                {
+                    string pt = Convert.ToString(pl["type"]);
+                    if (pt == "task_started")
+                    {
+                        entry.LastStartedTs = ts;
+                    }
+                    else if (pt == "task_complete")
+                    {
+                        entry.LastCompleteTs = ts;
+                        entry.LastCompleteErrCode = null;
+                        entry.LastCompleteErrMsg = null;
+                        if (pl.ContainsKey("error") && pl["error"] is Dictionary<string, object>)
+                        {
+                            Dictionary<string, object> err = (Dictionary<string, object>)pl["error"];
+                            if (err.ContainsKey("codex_error_info") && err["codex_error_info"] != null)
+                                entry.LastCompleteErrCode = Convert.ToString(err["codex_error_info"]);
+                            if (err.ContainsKey("message") && err["message"] != null)
+                                entry.LastCompleteErrMsg = Convert.ToString(err["message"]);
+                        }
+                    }
+                    else if (pt == "turn_aborted")
+                    {
+                        entry.LastAbortedTs = ts;
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static bool IsUsageLimitError(string code, string msg)
+        {
+            if (code == "usage_limit_exceeded") return true;
+            if (string.IsNullOrEmpty(msg)) return false;
+            string l = msg.ToLowerInvariant();
+            return l.Contains("usage limit") || l.Contains("rate limit") || l.Contains("hit your usage");
+        }
+
+        private static DateTime? ParseIsoUtc(string ts)
+        {
+            if (string.IsNullOrEmpty(ts)) return null;
+            DateTimeOffset dto;
+            if (DateTimeOffset.TryParse(ts, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out dto))
+                return dto.UtcDateTime;
+            return null;
+        }
+
+        private static long? ParseRetryEpoch(string msg)
+        {
+            if (string.IsNullOrEmpty(msg)) return null;
+            Match m = Regex.Match(msg, @"try again at ([A-Za-z]+)\s+(\d+)(?:st|nd|rd|th)?,?\s+(\d{4})\s+(\d{1,2}):(\d{2})\s*(AM|PM)", RegexOptions.IgnoreCase);
+            if (!m.Success) return null;
+            string[] mons = { "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec" };
+            int mon = Array.IndexOf(mons, m.Groups[1].Value.Substring(0, 3).ToLowerInvariant()) + 1;
+            if (mon <= 0) return null;
+            int day = int.Parse(m.Groups[2].Value);
+            int year = int.Parse(m.Groups[3].Value);
+            int hr = int.Parse(m.Groups[4].Value) % 12;
+            if (m.Groups[6].Value.ToUpperInvariant() == "PM") hr += 12;
+            int min = int.Parse(m.Groups[5].Value);
+            try
+            {
+                DateTime local = new DateTime(year, mon, day, hr, min, 0, DateTimeKind.Local);
+                return (long)(local.ToUniversalTime() - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
+            }
+            catch { return null; }
+        }
+
+        public static string FindBundledCodexExe()
+        {
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo("powershell",
+                    "-NoProfile -Command \"(Get-AppxPackage OpenAI.Codex | Select-Object -First 1).InstallLocation\"");
+                psi.RedirectStandardOutput = true;
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                using (Process p = Process.Start(psi))
+                {
+                    string outStr = p.StandardOutput.ReadToEnd().Trim();
+                    p.WaitForExit(6000);
+                    if (!string.IsNullOrEmpty(outStr))
+                    {
+                        string exe = Path.Combine(outStr, "app", "resources", "codex.exe");
+                        if (File.Exists(exe)) return exe;
+                    }
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        public static bool OpenThreadDeepLink(string threadId)
+        {
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo("codex://threads/" + threadId);
+                psi.UseShellExecute = true;
+                Process.Start(psi);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        public static bool SendViaUi(ThreadInfo ti, AppConfig cfg, string message, Action<string> log)
+        {
+            if (!OpenThreadDeepLink(ti.Id))
+            {
+                if (log != null) log(Loc.T("codex:// не открылся", "codex:// failed"));
+            }
+            Thread.Sleep(1600);
+            IntPtr hwnd = Interop.FindCodexDesktopWindow();
+            if (hwnd == IntPtr.Zero)
+            {
+                if (log != null) log(Loc.T("Окно Codex не найдено", "Codex window not found"));
+                return false;
+            }
+            if (!Interop.FocusWindow(hwnd))
+            {
+                if (log != null) log(Loc.T("Нет фокуса на Codex — отмена", "Failed to focus Codex — cancelled"));
+                return false;
+            }
+            Interop.RECT r;
+            Interop.GetWindowRect(hwnd, out r);
+            int x = Math.Max(r.Left + 50, Math.Min(r.Right - 20, r.Right - cfg.OffsetFromRight));
+            int y = Math.Max(r.Top + 50, Math.Min(r.Bottom - 15, r.Bottom - cfg.OffsetFromBottom));
+            Interop.ClickScreen(x, y);
+            Thread.Sleep(350);
+            if (Interop.GetForegroundWindow() != hwnd)
+            {
+                if (log != null) log(Loc.T("Фокус ушёл с Codex — отмена", "Focus lost — cancelled"));
+                return false;
+            }
+            return Interop.SendPasteAndEnter(message, hwnd);
+        }
+
+        public static bool SendViaCli(string codexExe, ThreadInfo ti, string message, Action<string> log)
+        {
+            if (string.IsNullOrEmpty(codexExe) || !File.Exists(codexExe))
+            {
+                codexExe = FindBundledCodexExe();
+                if (string.IsNullOrEmpty(codexExe))
+                {
+                    if (log != null) log(Loc.T("Не найден codex.exe", "codex.exe not found"));
+                    return false;
+                }
+            }
+            string args = "queue --thread \"" + ti.Id + "\" --message \"" + message.Replace("\"", "\\\"") + "\" --resume";
+            if (!string.IsNullOrEmpty(ti.Cwd) && Directory.Exists(ti.Cwd))
+                args += " -C \"" + ti.Cwd + "\"";
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo(codexExe, args);
+                psi.RedirectStandardOutput = true;
+                psi.RedirectStandardError = true;
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                using (Process p = Process.Start(psi))
+                {
+                    if (!p.WaitForExit(25000)) { try { p.Kill(); } catch { } return false; }
+                    if (p.ExitCode == 0) return true;
+                    string err = (p.StandardError.ReadToEnd() + " " + p.StandardOutput.ReadToEnd()).Trim();
+                    if (log != null && err.Length > 0) log("CLI: " + (err.Length > 70 ? err.Substring(0, 70) : err));
+                    return false;
+                }
+            }
+            catch (Exception ex)
+            {
+                if (log != null) log("CLI: " + ex.Message);
+                return false;
+            }
+        }
+    }
+}
