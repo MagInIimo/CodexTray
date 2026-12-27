@@ -141,6 +141,50 @@ namespace CodexTray
 
         private static readonly StringBuilder _clsBuf = new StringBuilder(128);
         private static IntPtr _lastFullscreenHwnd = IntPtr.Zero;
+        private static IntPtr _cachedTempTrayHwnd = IntPtr.Zero;
+        private static int _cachedTempTrayLeft = -1;
+
+        public static int FindTempTrayLeftIfOverlapping(RECT taskbarRect, int rightEdge)
+        {
+            // If TempTray is docked near the system tray, place CodexTray cleanly to its left!
+            // Keep its last Left while the TempTray window still exists (e.g. hidden for fullscreen) so CodexTray never jumps sideways.
+            int bestLeft = rightEdge;
+            bool foundVisible = false;
+            try
+            {
+                EnumWindows(delegate(IntPtr h, IntPtr lp)
+                {
+                    if (!IsWindowVisible(h)) return true;
+                    StringBuilder sb = new StringBuilder(64);
+                    GetWindowText(h, sb, sb.Capacity);
+                    if (sb.ToString() == "TempTray")
+                    {
+                        RECT r;
+                        if (GetWindowRect(h, out r) && r.Top >= taskbarRect.Top - 10 && r.Bottom <= taskbarRect.Bottom + 10)
+                        {
+                            if (r.Left > taskbarRect.Left + 200 && r.Left < bestLeft)
+                            {
+                                bestLeft = r.Left;
+                                _cachedTempTrayHwnd = h;
+                                _cachedTempTrayLeft = r.Left;
+                                foundVisible = true;
+                            }
+                        }
+                    }
+                    return true;
+                }, IntPtr.Zero);
+            }
+            catch { }
+
+            if (!foundVisible && _cachedTempTrayHwnd != IntPtr.Zero)
+            {
+                if (IsWindow(_cachedTempTrayHwnd) && _cachedTempTrayLeft > taskbarRect.Left + 200 && _cachedTempTrayLeft < rightEdge)
+                    return _cachedTempTrayLeft;
+                _cachedTempTrayHwnd = IntPtr.Zero;
+                _cachedTempTrayLeft = -1;
+            }
+            return bestLeft;
+        }
 
         [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
         public static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
@@ -345,33 +389,6 @@ namespace CodexTray
             return true;
         }
 
-        public static int FindTempTrayLeftIfOverlapping(RECT taskbarRect, int rightEdge)
-        {
-            // If TempTray is docked near the system tray, place CodexTray cleanly to its left!
-            int bestLeft = rightEdge;
-            try
-            {
-                EnumWindows(delegate(IntPtr h, IntPtr lp)
-                {
-                    if (!IsWindowVisible(h)) return true;
-                    StringBuilder sb = new StringBuilder(64);
-                    GetWindowText(h, sb, sb.Capacity);
-                    if (sb.ToString() == "TempTray")
-                    {
-                        RECT r;
-                        if (GetWindowRect(h, out r) && r.Top >= taskbarRect.Top - 10 && r.Bottom <= taskbarRect.Bottom + 10)
-                        {
-                            if (r.Left > taskbarRect.Left + 200 && r.Left < bestLeft)
-                                bestLeft = r.Left;
-                        }
-                    }
-                    return true;
-                }, IntPtr.Zero);
-            }
-            catch { }
-            return bestLeft;
-        }
-
         private static bool IsWindowCloaked(IntPtr hwnd)
         {
             try
@@ -382,6 +399,22 @@ namespace CodexTray
             }
             catch { }
             return false;
+        }
+
+        private static bool IsStartOrSearchShellHost(IntPtr hwnd)
+        {
+            try
+            {
+                uint pid;
+                GetWindowThreadProcessId(hwnd, out pid);
+                if (pid == 0) return false;
+                using (Process p = Process.GetProcessById((int)pid))
+                {
+                    string pn = (p.ProcessName ?? "").ToLowerInvariant();
+                    return pn == "startmenuexperiencehost" || pn == "searchhost" || pn == "shellexperiencehost";
+                }
+            }
+            catch { return false; }
         }
 
         private static bool IsDesktopOnlyClass(string clsName)
@@ -440,6 +473,12 @@ namespace CodexTray
             GetClassName(fg, _clsBuf, _clsBuf.Capacity);
             string clsName = _clsBuf.ToString();
             if (IsDesktopOnlyClass(clsName)) { _lastFullscreenHwnd = IntPtr.Zero; return false; }
+            if (clsName == "Windows.UI.Core.CoreWindow" && IsStartOrSearchShellHost(fg))
+            {
+                // User pressed Win / Search while the taskbar is physically visible on screen — show immediately!
+                _lastFullscreenHwnd = IntPtr.Zero;
+                return false;
+            }
             if (!IsWindowVisible(fg) || IsIconic(fg) || IsWindowCloaked(fg)) return false;
             if (MonitorFromWindow(fg, MONITOR_DEFAULTTOPRIMARY) != hMon) return false;
 

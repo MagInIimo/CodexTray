@@ -215,7 +215,9 @@ namespace CodexTray
         private readonly EventWaitHandle _exitSignal;
         private readonly DispatcherTimer _pollTimer;
         private readonly DispatcherTimer _posTimer;
+        private readonly DispatcherTimer _delayedSyncTimer;
         private readonly DispatcherTimer _dismissTimer;
+        private int _syncBurstStep;
 
         private CodexSnapshot _lastSnapshot = new CodexSnapshot();
         private bool _hiddenForFullscreen;
@@ -226,6 +228,7 @@ namespace CodexTray
         private int _pollingFlag;
         private string _codexExe;
         private IntPtr _fgHook;
+        private IntPtr _minHook;
         private Interop.WinEventDelegate _fgHookProc;
         private DateTime _popupOpenedUtc = DateTime.MinValue;
         private DateTime _popupClosedUtc = DateTime.MinValue;
@@ -306,8 +309,18 @@ namespace CodexTray
                 else if (_popup.IsVisible) _popup.UpdateSnapshot(_lastSnapshot);
             };
 
-            _posTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+            _posTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
             _posTimer.Tick += delegate { PositionWidget(false); };
+
+            _delayedSyncTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+            _delayedSyncTimer.Tick += delegate
+            {
+                PositionWidget(false);
+                _syncBurstStep++;
+                if (_syncBurstStep == 1) _delayedSyncTimer.Interval = TimeSpan.FromMilliseconds(70);
+                else if (_syncBurstStep == 2) _delayedSyncTimer.Interval = TimeSpan.FromMilliseconds(110);
+                else _delayedSyncTimer.Stop();
+            };
 
             _dismissTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
             _dismissTimer.Tick += CheckPopupDismiss;
@@ -329,10 +342,13 @@ namespace CodexTray
             try { GC.Collect(2, GCCollectionMode.Optimized, true); Interop.TrimWorkingSet(); } catch { }
 
             _fgHookProc = OnWinEvent;
+            uint hookFlags = Interop.WINEVENT_OUTOFCONTEXT | Interop.WINEVENT_SKIPOWNPROCESS;
             _fgHook = Interop.SetWinEventHook(
                 Interop.EVENT_SYSTEM_FOREGROUND, Interop.EVENT_SYSTEM_FOREGROUND,
-                IntPtr.Zero, _fgHookProc, 0, 0,
-                Interop.WINEVENT_OUTOFCONTEXT | Interop.WINEVENT_SKIPOWNPROCESS);
+                IntPtr.Zero, _fgHookProc, 0, 0, hookFlags);
+            _minHook = Interop.SetWinEventHook(
+                Interop.EVENT_SYSTEM_MINIMIZESTART, Interop.EVENT_SYSTEM_MINIMIZEEND,
+                IntPtr.Zero, _fgHookProc, 0, 0, hookFlags);
 
             _pollTimer.Start();
             _posTimer.Start();
@@ -357,16 +373,19 @@ namespace CodexTray
         private void OnWinEvent(IntPtr hHook, uint ev, IntPtr hwnd, int obj, int child, uint tid, uint time)
         {
             if (_shuttingDown) return;
-            _widget.Dispatcher.BeginInvoke(new Action(delegate
+            // React immediately on the message loop thread, plus quick follow-up bursts while Start Menu/taskbar animates
+            PositionWidget(false);
+            _syncBurstStep = 0;
+            _delayedSyncTimer.Stop();
+            _delayedSyncTimer.Interval = TimeSpan.FromMilliseconds(40);
+            _delayedSyncTimer.Start();
+
+            if (_popup.IsVisible && (DateTime.UtcNow - _popupOpenedUtc).TotalMilliseconds >= 260)
             {
-                PositionWidget(false);
-                if (_popup.IsVisible && (DateTime.UtcNow - _popupOpenedUtc).TotalMilliseconds >= 260)
-                {
-                    uint fgPid;
-                    Interop.GetWindowThreadProcessId(hwnd, out fgPid);
-                    if (fgPid != _myPid) ClosePopup();
-                }
-            }));
+                uint fgPid;
+                Interop.GetWindowThreadProcessId(hwnd, out fgPid);
+                if (fgPid != _myPid) ClosePopup();
+            }
         }
 
         private void OnLanguageChanged()
@@ -775,8 +794,9 @@ namespace CodexTray
         {
             if (_shuttingDown) return;
             _shuttingDown = true;
-            try { _pollTimer.Stop(); _posTimer.Stop(); _dismissTimer.Stop(); } catch { }
+            try { _pollTimer.Stop(); _posTimer.Stop(); _delayedSyncTimer.Stop(); _dismissTimer.Stop(); } catch { }
             try { if (_fgHook != IntPtr.Zero) Interop.UnhookWinEvent(_fgHook); } catch { }
+            try { if (_minHook != IntPtr.Zero) Interop.UnhookWinEvent(_minHook); } catch { }
             try { _popup.Close(); _widget.Close(); } catch { }
             try { _exitSignal.Close(); } catch { }
             _app.Shutdown();
