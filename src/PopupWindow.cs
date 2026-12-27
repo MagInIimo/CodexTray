@@ -44,7 +44,10 @@ namespace CodexTray
 
         // Card 2: Chats & auto-continue (mirrors TempTray GPU card)
         private TextBlock _selCountSub;
-        private TextBlock _autoStatusBig;
+        private Border _autoMasterBtn;
+        private Ellipse _autoMasterDot;
+        private TextBlock _autoMasterText;
+        private StackPanel _autoBodyPanel;
         private StackPanel _chatListPanel;
         private string _lastChatListKey;
         private Border _pillAutoAfterReset;
@@ -556,20 +559,53 @@ namespace CodexTray
             refBtn.Click += delegate { _lastChatListKey = null; if (RefreshThreadsRequested != null) RefreshThreadsRequested(); };
             rightCtrl.Children.Add(refBtn);
 
-            _autoStatusBig = new TextBlock
+            _autoMasterBtn = new Border
             {
-                Text = "ON", FontFamily = Theme.DisplayFont, FontSize = 13.5, FontWeight = FontWeights.SemiBold,
-                Foreground = Theme.FreezeBrush(Color.FromRgb(0x34, 0xD3, 0x99)),
+                CornerRadius = new CornerRadius(11),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(9, 3, 10, 3),
+                Cursor = Cursors.Hand,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            SetTip(_autoStatusBig, Loc.T("Включено ли автоматическое продолжение после сброса 5ч лимита", "Whether auto-continue after 5h limit reset is enabled"));
-            rightCtrl.Children.Add(_autoStatusBig);
+            StackPanel masterSp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            _autoMasterDot = new Ellipse { Width = 6.5, Height = 6.5, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
+            _autoMasterText = new TextBlock
+            {
+                Text = Loc.T("Вкл", "ON"),
+                FontFamily = Theme.UiFont, FontSize = 10.8, FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            masterSp.Children.Add(_autoMasterDot);
+            masterSp.Children.Add(_autoMasterText);
+            _autoMasterBtn.Child = masterSp;
+            _autoMasterBtn.MouseEnter += delegate
+            {
+                _autoMasterBtn.Background = Theme.FreezeBrush(_config.AutoEnabled
+                    ? Color.FromArgb(0x38, 0x34, 0xD3, 0x99)
+                    : _palette.ButtonHoverBg);
+            };
+            _autoMasterBtn.MouseLeave += delegate { UpdateMasterSwitchVisual(); };
+            _autoMasterBtn.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
+            {
+                e.Handled = true;
+                _config.AutoEnabled = !_config.AutoEnabled;
+                _config.Save();
+                UpdateSnapshot(_snapshot);
+                if (SettingsChanged != null) SettingsChanged();
+            };
+            SetTip(_autoMasterBtn, Loc.T(
+                "Включить или выключить всё автопродолжение. Проценты лимита (5ч / 7д) и график продолжат обновляться",
+                "Turn all auto-continue features on or off. Rate-limit percentages (5h / 7d) and chart stay live"));
+            rightCtrl.Children.Add(_autoMasterBtn);
             Grid.SetColumn(rightCtrl, 2);
             top.Children.Add(rightCtrl);
             sp.Children.Add(top);
 
+            _autoBodyPanel = new StackPanel();
+            sp.Children.Add(_autoBodyPanel);
+
             // Multi-chat compact tile list (matches TempTray core tiles!)
-            sp.Children.Add(new TextBlock
+            _autoBodyPanel.Children.Add(new TextBlock
             {
                 Text = Loc.T("ЧАТЫ", "CHATS"),
                 FontFamily = Theme.UiFont, FontSize = 9.0, FontWeight = FontWeights.SemiBold,
@@ -586,7 +622,7 @@ namespace CodexTray
             };
             _chatListPanel = new StackPanel();
             sv.Content = _chatListPanel;
-            sp.Children.Add(sv);
+            _autoBodyPanel.Children.Add(sv);
 
             // Two sleek compact toggle chips (mirrors TempTray aesthetic)
             UniformGrid toggleGrid = new UniformGrid { Columns = 2, Margin = new Thickness(0, 0, 0, 7) };
@@ -594,7 +630,7 @@ namespace CodexTray
             {
                 _config.AutoEnabled = !_config.AutoEnabled;
                 _config.Save();
-                UpdateToggleHighlights();
+                UpdateSnapshot(_snapshot);
                 if (SettingsChanged != null) SettingsChanged();
             });
             _pillAutoAfterReset.Margin = new Thickness(0, 0, 3, 0);
@@ -615,7 +651,7 @@ namespace CodexTray
                 "Only message chats that actually stopped on a 5h usage limit (skips finished chats)"));
             toggleGrid.Children.Add(_pillAutoAfterReset);
             toggleGrid.Children.Add(_pillOnlyLimit);
-            sp.Children.Add(toggleGrid);
+            _autoBodyPanel.Children.Add(toggleGrid);
 
             // Text + Delay single compact row
             Grid msgRow = new Grid { Margin = new Thickness(0, 0, 0, 7) };
@@ -655,7 +691,7 @@ namespace CodexTray
             SetTip(bufWrap, Loc.T("Запас в секундах после сброса, чтобы лимит точно обновился на сервере", "Extra buffer in seconds after reset so the limit is definitely cleared"));
             Grid.SetColumn(bufWrap, 3);
             msgRow.Children.Add(bufWrap);
-            sp.Children.Add(msgRow);
+            _autoBodyPanel.Children.Add(msgRow);
 
             // Mode segment + Continue now button (TempTray crisp flat style!)
             Grid actRow = new Grid();
@@ -693,7 +729,7 @@ namespace CodexTray
             _sendNowBtn.Click += delegate { SaveInputs(); if (ContinueNowRequested != null) ContinueNowRequested(); };
             Grid.SetColumn(_sendNowBtn, 2);
             actRow.Children.Add(_sendNowBtn);
-            sp.Children.Add(actRow);
+            _autoBodyPanel.Children.Add(actRow);
 
             _logLine = new TextBlock
             {
@@ -1019,6 +1055,27 @@ namespace CodexTray
             b.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
         }
 
+        private void UpdateMasterSwitchVisual()
+        {
+            if (_autoMasterBtn == null) return;
+            bool on = _config.AutoEnabled;
+            _autoMasterBtn.Background = Theme.FreezeBrush(on
+                ? Color.FromArgb(0x26, 0x34, 0xD3, 0x99)
+                : _palette.ButtonBg);
+            _autoMasterBtn.BorderBrush = Theme.FreezeBrush(on
+                ? Color.FromArgb(0x5A, 0x34, 0xD3, 0x99)
+                : _palette.CardBorder);
+            if (_autoMasterDot != null)
+                _autoMasterDot.Fill = Theme.FreezeBrush(on ? Color.FromRgb(0x34, 0xD3, 0x99) : _palette.MutedText);
+            if (_autoMasterText != null)
+            {
+                _autoMasterText.Text = on ? Loc.T("Вкл", "ON") : Loc.T("Выкл", "OFF");
+                _autoMasterText.Foreground = Theme.FreezeBrush(on ? _palette.ValueText : _palette.MutedText);
+            }
+            if (_autoBodyPanel != null)
+                _autoBodyPanel.Opacity = on ? 1.0 : 0.45;
+        }
+
         private void UpdateToggleHighlights()
         {
             WidgetLayoutMode mode = _config.GetLayoutMode();
@@ -1035,11 +1092,13 @@ namespace CodexTray
 
             UpdateChipVisual(_pillAutoAfterReset, _config.AutoEnabled);
             UpdateChipVisual(_pillOnlyLimit, _config.OnlyOnLimit);
+            UpdateMasterSwitchVisual();
 
-            if (_autoStatusBig != null)
+            if (_logLine != null && string.IsNullOrEmpty(_statusLogText))
             {
-                _autoStatusBig.Text = _config.AutoEnabled ? Loc.T("Вкл", "ON") : Loc.T("Выкл", "OFF");
-                _autoStatusBig.Foreground = Theme.FreezeBrush(_config.AutoEnabled ? Color.FromRgb(0x34, 0xD3, 0x99) : _palette.MutedText);
+                _logLine.Text = _config.AutoEnabled
+                    ? Loc.T("Автоопределение поля · готов", "Auto-detect active · ready")
+                    : Loc.T("Автопродолжение выключено · проценты обновляются", "Auto-continue off · limits stay live");
             }
 
             bool autoOn = Interop.IsAutostartEnabled();
@@ -1060,7 +1119,12 @@ namespace CodexTray
             long now = CodexMonitor.NowEpoch();
 
             // Status pill
-            if (_snapshot.WeeklyBlocked)
+            if (!_config.AutoEnabled)
+            {
+                _statusDot.Fill = Theme.FreezeBrush(_palette.MutedText);
+                _statusBadgeText.Text = Loc.T("Авто выкл", "Auto off");
+            }
+            else if (_snapshot.WeeklyBlocked)
             {
                 _statusDot.Fill = Theme.FreezeBrush(Color.FromRgb(0xEF, 0x44, 0x44));
                 _statusBadgeText.Text = Loc.T("Нед. лимит", "Weekly cap");

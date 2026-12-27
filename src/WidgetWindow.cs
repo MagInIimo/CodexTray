@@ -437,6 +437,14 @@ namespace CodexTray
 
             menu.Items.Add(MakeSeparator(_palette));
 
+            MenuItem autoContItem = MakeMenuItem(Loc.T("Автопродолжение", "Auto-continue"), true, _config.AutoEnabled, _palette);
+            autoContItem.Click += delegate
+            {
+                _config.AutoEnabled = !_config.AutoEnabled; _config.Save();
+                if (SettingsChanged != null) SettingsChanged();
+            };
+            menu.Items.Add(autoContItem);
+
             MenuItem contItem = MakeMenuItem(Loc.T("Продолжить выбранные сейчас", "Continue selected now"), false, false, _palette);
             contItem.Click += delegate { if (ContinueNowRequested != null) ContinueNowRequested(); };
             menu.Items.Add(contItem);
