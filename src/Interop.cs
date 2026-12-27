@@ -1023,6 +1023,7 @@ namespace CodexTray
     {
         public const string RepoUrl = "https://github.com/MagInIimo/CodexTray";
         public const string LatestReleasePageUrl = "https://github.com/MagInIimo/CodexTray/releases/latest";
+        public const string LatestExeDownloadUrl = "https://github.com/MagInIimo/CodexTray/releases/latest/download/CodexTray.exe";
 
         public static string GetCurrentVersionString()
         {
@@ -1077,6 +1078,117 @@ namespace CodexTray
             }
             catch { }
             return false;
+        }
+
+        public static string DownloadAndVerifyLatestExe(Action<int> onProgress, bool requireNewer, out string error)
+        {
+            error = null;
+            string tmpPath = Path.Combine(Path.GetTempPath(), "CodexTray_update_" + Guid.NewGuid().ToString("N") + ".exe");
+            try
+            {
+                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)12288;
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(LatestExeDownloadUrl);
+                req.Method = "GET";
+                req.AllowAutoRedirect = true;
+                req.Timeout = 15000;
+                req.ReadWriteTimeout = 20000;
+                req.UserAgent = "CodexTray/" + GetCurrentVersionString();
+
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                using (Stream src = resp.GetResponseStream())
+                using (FileStream dst = File.Create(tmpPath))
+                {
+                    long total = resp.ContentLength;
+                    byte[] buf = new byte[16384];
+                    long readTotal = 0;
+                    int lastPct = -1;
+                    int n;
+                    while ((n = src.Read(buf, 0, buf.Length)) > 0)
+                    {
+                        dst.Write(buf, 0, n);
+                        readTotal += n;
+                        if (readTotal > 25 * 1024 * 1024)
+                            throw new InvalidOperationException("Unexpectedly large update file");
+                        if (onProgress != null && total > 0)
+                        {
+                            int pct = (int)Math.Max(0, Math.Min(100, (readTotal * 100) / total));
+                            if (pct != lastPct) { lastPct = pct; onProgress(pct); }
+                        }
+                    }
+                }
+
+                FileInfo fi = new FileInfo(tmpPath);
+                if (!fi.Exists || fi.Length < 100 * 1024)
+                    throw new InvalidOperationException("Downloaded file is too small");
+
+                byte[] mz = new byte[2];
+                using (FileStream fs = File.OpenRead(tmpPath))
+                {
+                    if (fs.Read(mz, 0, 2) != 2 || mz[0] != 0x4D || mz[1] != 0x5A)
+                        throw new InvalidOperationException("Downloaded file is not a valid Windows executable");
+                }
+
+                FileVersionInfo fvi = FileVersionInfo.GetVersionInfo(tmpPath);
+                if (!string.Equals(fvi.ProductName, "CodexTray", StringComparison.Ordinal))
+                    throw new InvalidOperationException("Unexpected executable metadata");
+
+                if (requireNewer)
+                {
+                    Version curVer = Assembly.GetExecutingAssembly().GetName().Version;
+                    Version newVer = new Version(fvi.FileMajorPart, fvi.FileMinorPart, fvi.FileBuildPart, fvi.FilePrivatePart);
+                    Version curNorm = new Version(curVer.Major, curVer.Minor, Math.Max(0, curVer.Build), Math.Max(0, curVer.Revision));
+                    if (newVer <= curNorm)
+                        throw new InvalidOperationException("Downloaded version is not newer");
+                }
+
+                if (onProgress != null) onProgress(100);
+                return tmpPath;
+            }
+            catch (Exception ex)
+            {
+                try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { }
+                error = ex.Message;
+                return null;
+            }
+        }
+
+        public static bool LaunchSelfReplace(string downloadedExePath, out string error)
+        {
+            error = null;
+            try
+            {
+                string currentExe = Process.GetCurrentProcess().MainModule.FileName;
+                if (string.IsNullOrEmpty(currentExe) || !File.Exists(downloadedExePath))
+                {
+                    error = "Missing executable path";
+                    return false;
+                }
+                string batPath = Path.Combine(Path.GetTempPath(), "CodexTray_upd_" + Guid.NewGuid().ToString("N") + ".cmd");
+                StringBuilder sb = new StringBuilder();
+                sb.AppendLine("@echo off");
+                sb.AppendLine("chcp 65001 >nul");
+                sb.AppendLine("for /l %%i in (1,1,24) do (");
+                sb.AppendLine("  move /y \"" + downloadedExePath + "\" \"" + currentExe + "\" >nul 2>&1 && goto run");
+                sb.AppendLine("  ping -n 1 -w 250 127.0.0.1 >nul");
+                sb.AppendLine(")");
+                sb.AppendLine(":run");
+                sb.AppendLine("if exist \"" + currentExe + "\" start \"\" \"" + currentExe + "\"");
+                sb.AppendLine("if exist \"" + downloadedExePath + "\" del /f /q \"" + downloadedExePath + "\" >nul 2>&1");
+                sb.AppendLine("del /f /q \"%~f0\" >nul 2>&1");
+
+                File.WriteAllText(batPath, sb.ToString(), new UTF8Encoding(false));
+                ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", "/c \"" + batPath + "\"");
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.WindowStyle = ProcessWindowStyle.Hidden;
+                Process.Start(psi);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
         }
     }
 

@@ -226,6 +226,10 @@ namespace CodexTray
         private bool _sending;
         private bool _shuttingDown;
         private int _pollingFlag;
+        private int _checkingUpdateFlag;
+        private string _foundUpdateTag;
+        private DateTime _lastUpdateCheckUtc = DateTime.MinValue;
+        private DispatcherTimer _updateTimer;
         private string _codexExe;
         private IntPtr _fgHook;
         private IntPtr _minHook;
@@ -277,6 +281,7 @@ namespace CodexTray
             _popup.SelectCodexFolderRequested += ShowSelectCodexFolder;
             _popup.ContinueNowRequested += delegate { TriggerManualSend(); };
             _popup.SupportRequested += ShowSupport;
+            _popup.UpdateRequested += TriggerSelfUpdate;
             _popup.ColorDialogRequested += ShowColorDialog;
             _popup.ExitRequested += Shutdown;
 
@@ -322,6 +327,9 @@ namespace CodexTray
 
             _dismissTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
             _dismissTimer.Tick += CheckPopupDismiss;
+
+            _updateTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(30) };
+            _updateTimer.Tick += delegate { CheckForUpdatesAsync(false); };
         }
 
         public int Run()
@@ -355,19 +363,10 @@ namespace CodexTray
 
             _pollTimer.Start();
             _posTimer.Start();
+            _updateTimer.Start();
 
             ThreadPool.QueueUserWorkItem(delegate { _codexExe = CodexMonitor.FindBundledCodexExe(); });
-            ThreadPool.QueueUserWorkItem(delegate
-            {
-                string tag, url;
-                if (UpdateChecker.TryCheckLatest(out tag, out url))
-                {
-                    _widget.Dispatcher.BeginInvoke(new Action(delegate
-                    {
-                        _popup.SetUpdateAvailable(tag, url);
-                    }));
-                }
-            });
+            CheckForUpdatesAsync(true);
 
             _app.Run();
             return 0;
@@ -806,6 +805,7 @@ namespace CodexTray
             if ((DateTime.UtcNow - _popupClosedUtc).TotalMilliseconds < 160) return;
 
             _popup.UpdateSnapshot(_lastSnapshot);
+            CheckForUpdatesAsync(false);
             if (!_popupPositionedOnce)
             {
                 // Keep invisible & off-screen during WPF's very first HWND creation so it never flashes at (0,0)
@@ -894,11 +894,110 @@ namespace CodexTray
             }
         }
 
+        private void TriggerSelfUpdate()
+        {
+            if (Interlocked.CompareExchange(ref _checkingUpdateFlag, 1, 0) != 0) return;
+            _popup.SetUpdateProgress(true, "↓ 0%");
+            _popup.SetLogLine(Loc.T("Скачиваю обновление…", "Downloading update…"));
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string err;
+                string tmpExe = null;
+                try
+                {
+                    tmpExe = UpdateChecker.DownloadAndVerifyLatestExe(delegate(int pct)
+                    {
+                        _widget.Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            if (!_shuttingDown) _popup.SetUpdateProgress(true, "↓ " + pct + "%");
+                        }));
+                    }, true, out err);
+
+                    if (string.IsNullOrEmpty(tmpExe))
+                    {
+                        _widget.Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            if (!_shuttingDown)
+                            {
+                                _popup.SetUpdateProgress(false, "↑ Update");
+                                _popup.SetLogLine(Loc.T("Ошибка обновления: ", "Update failed: ") + (err ?? "network"));
+                            }
+                        }));
+                        return;
+                    }
+
+                    string replErr;
+                    if (!UpdateChecker.LaunchSelfReplace(tmpExe, out replErr))
+                    {
+                        try { if (File.Exists(tmpExe)) File.Delete(tmpExe); } catch { }
+                        _widget.Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            if (!_shuttingDown)
+                            {
+                                _popup.SetUpdateProgress(false, "↑ Update");
+                                _popup.SetLogLine(Loc.T("Не удалось применить: ", "Install failed: ") + (replErr ?? "error"));
+                            }
+                        }));
+                        return;
+                    }
+
+                    _widget.Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        _popup.SetUpdateProgress(true, "↻ …");
+                        _popup.SetLogLine(Loc.T("Перезапускаю CodexTray…", "Restarting CodexTray…"));
+                        Shutdown();
+                    }));
+                }
+                catch (Exception ex)
+                {
+                    try { if (!string.IsNullOrEmpty(tmpExe) && File.Exists(tmpExe)) File.Delete(tmpExe); } catch { }
+                    _widget.Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (!_shuttingDown)
+                        {
+                            _popup.SetUpdateProgress(false, "↑ Update");
+                            _popup.SetLogLine(Loc.T("Ошибка обновления: ", "Update failed: ") + ex.Message);
+                        }
+                    }));
+                }
+                finally { Interlocked.Exchange(ref _checkingUpdateFlag, 0); }
+            });
+        }
+
+        private void CheckForUpdatesAsync(bool force)
+        {
+            if (_shuttingDown) return;
+            if (!force)
+            {
+                if (!string.IsNullOrEmpty(_foundUpdateTag)) return;
+                if ((DateTime.UtcNow - _lastUpdateCheckUtc).TotalMinutes < 10.0) return;
+            }
+            if (Interlocked.CompareExchange(ref _checkingUpdateFlag, 1, 0) != 0) return;
+            _lastUpdateCheckUtc = DateTime.UtcNow;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    string tag, url;
+                    if (UpdateChecker.TryCheckLatest(out tag, out url) && !_shuttingDown)
+                    {
+                        _foundUpdateTag = tag;
+                        _widget.Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            if (!_shuttingDown) _popup.SetUpdateAvailable(tag, url);
+                        }));
+                    }
+                }
+                catch { }
+                finally { Interlocked.Exchange(ref _checkingUpdateFlag, 0); }
+            });
+        }
+
         private void Shutdown()
         {
             if (_shuttingDown) return;
             _shuttingDown = true;
-            try { _pollTimer.Stop(); _posTimer.Stop(); _delayedSyncTimer.Stop(); _dismissTimer.Stop(); } catch { }
+            try { _pollTimer.Stop(); _posTimer.Stop(); _delayedSyncTimer.Stop(); _dismissTimer.Stop(); _updateTimer.Stop(); } catch { }
             try { if (_fgHook != IntPtr.Zero) Interop.UnhookWinEvent(_fgHook); } catch { }
             try { if (_minHook != IntPtr.Zero) Interop.UnhookWinEvent(_minHook); } catch { }
             try { if (_cloakHook != IntPtr.Zero) Interop.UnhookWinEvent(_cloakHook); } catch { }

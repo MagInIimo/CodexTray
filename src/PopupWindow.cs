@@ -21,6 +21,7 @@ namespace CodexTray
         private string _updateTag;
         private string _statusLogText = "";
         private bool _isSending;
+        private bool _isUpdating;
 
         private Border _rootBorder;
         private Button _updateBtn;
@@ -78,6 +79,7 @@ namespace CodexTray
         public event Action SelectCodexFolderRequested;
         public event Action ContinueNowRequested;
         public event Action SupportRequested;
+        public event Action UpdateRequested;
         public event Action ColorDialogRequested;
         public event Action ExitRequested;
 
@@ -128,10 +130,12 @@ namespace CodexTray
             {
                 if (!string.IsNullOrEmpty(tag))
                 {
+                    _isUpdating = false;
+                    _updateBtn.IsEnabled = true;
                     _updateBtn.Content = "↑ Update";
                     SetTip(_updateBtn, Loc.T(
-                        "Доступна новая версия " + tag + " — нажмите, чтобы открыть страницу скачивания на GitHub",
-                        "New version " + tag + " available — click to open the GitHub download page"));
+                        "Доступна новая версия " + tag + " — нажмите, чтобы скачать и установить автоматически",
+                        "New version " + tag + " available — click to download and install automatically"));
                     _updateBtn.Visibility = Visibility.Visible;
                 }
                 else
@@ -141,16 +145,16 @@ namespace CodexTray
             }
         }
 
-        private static void OpenUrlSafe(string url)
+        public void SetUpdateProgress(bool busy, string label)
         {
-            string target = string.IsNullOrEmpty(url) ? UpdateChecker.LatestReleasePageUrl : url;
-            try
+            _isUpdating = busy;
+            if (_updateBtn != null)
             {
-                Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
-            }
-            catch
-            {
-                try { Process.Start("explorer.exe", "\"" + target + "\""); } catch { }
+                _updateBtn.IsEnabled = !busy;
+                if (!string.IsNullOrEmpty(label))
+                    _updateBtn.Content = label;
+                else if (!busy)
+                    _updateBtn.Content = "↑ Update";
             }
         }
 
@@ -267,12 +271,13 @@ namespace CodexTray
             if (!string.IsNullOrEmpty(_updateTag))
             {
                 SetTip(_updateBtn, Loc.T(
-                    "Доступна новая версия " + _updateTag + " — нажмите, чтобы открыть страницу скачивания на GitHub",
-                    "New version " + _updateTag + " available — click to open the GitHub download page"));
+                    "Доступна новая версия " + _updateTag + " — нажмите, чтобы скачать и установить автоматически",
+                    "New version " + _updateTag + " available — click to download and install automatically"));
             }
             _updateBtn.Click += delegate
             {
-                OpenUrlSafe(UpdateChecker.LatestReleasePageUrl);
+                if (_isUpdating) return;
+                if (UpdateRequested != null) UpdateRequested();
             };
             Grid.SetColumn(_updateBtn, 1);
             header.Children.Add(_updateBtn);

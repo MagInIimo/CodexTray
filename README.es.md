@@ -24,9 +24,9 @@
 
 | Sistema | Entorno | Archivo | Tamaño |
 |---|---|---|---|
-| Windows 10 / 11 (x64) | `.NET Framework 4.8` | [CodexTray.exe](https://github.com/MagInIimo/CodexTray/releases/download/v1.0.12/CodexTray.exe) | ~204 KB |
+| Windows 10 / 11 (x64) | `.NET Framework 4.8` | [CodexTray.exe](https://github.com/MagInIimo/CodexTray/releases/download/v1.0.13/CodexTray.exe) | ~210 KB |
 
-Versión **1.0.12** — consulta el [historial de cambios](CHANGELOG.md) o [todos los lanzamientos](https://github.com/MagInIimo/CodexTray/releases).
+Versión **1.0.13** — consulta el [historial de cambios](CHANGELOG.md) o [todos los lanzamientos](https://github.com/MagInIimo/CodexTray/releases).
 
 ## Bueno saber
 

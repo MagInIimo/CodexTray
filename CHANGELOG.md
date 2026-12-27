@@ -2,6 +2,11 @@
 
 All notable changes to **CodexTray** from `v1.0.0` onward. Downloads are available on the [releases page](https://github.com/MagInIimo/CodexTray/releases).
 
+## v1.0.13 — 2026-12-28
+
+- **One-click in-app auto-update:** clicking **`↑ Update`** now downloads the latest `CodexTray.exe` straight inside the app (with live `↓ %` progress), verifies `MZ` header, `ProductName`, and version, atomically replaces the running executable, and restarts automatically — without opening GitHub in a browser.
+- **Automatic background update checks:** checks GitHub Releases not only at startup, but also every **30 minutes** in the background and quietly on popup open (if no update has been found yet and at least 10 minutes passed since the last check).
+
 ## v1.0.12 — 2026-12-28
 
 - **Automatic Codex folder discovery:** checks `CODEX_HOME` (`Process / User / Machine`), `%USERPROFILE%\.codex`, and if no logs are found, scans all fixed drives for moved/portable layouts including `E:\Codex\home`, `E:\Codex\home\.codex`, `E:\.codex`, `E:\*\.codex`, and `E:\Users\*\.codex`.
