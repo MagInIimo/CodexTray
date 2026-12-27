@@ -122,8 +122,12 @@ namespace CodexTray
         private readonly List<float> _usedHistory = new List<float>();
         private readonly JavaScriptSerializer _ser = new JavaScriptSerializer();
         private DateTime _lastListScanUtc = DateTime.MinValue;
+        private DateTime _lastIndexMtimeUtc = DateTime.MinValue;
+        private long _lastIndexSize = -1;
         private List<FileInfo> _cachedFiles = new List<FileInfo>();
         private Dictionary<string, string> _cachedNames = new Dictionary<string, string>();
+        private readonly byte[] _readBuf = new byte[32768];
+        private readonly MemoryStream _lineBuf = new MemoryStream(1024);
         private int _historyCap = 60;
         private double _lastRecordedUsed = -1;
         private DateTime _lastHistoryPushUtc = DateTime.MinValue;
@@ -158,11 +162,11 @@ namespace CodexTray
             CodexSnapshot snap = new CodexSnapshot();
             long now = NowEpoch();
 
-            if (forceRescanFiles || (DateTime.UtcNow - _lastListScanUtc).TotalSeconds >= 12.0 || _cachedFiles.Count == 0)
+            if (forceRescanFiles || (DateTime.UtcNow - _lastListScanUtc).TotalSeconds >= 30.0 || _cachedFiles.Count == 0)
             {
                 _lastListScanUtc = DateTime.UtcNow;
-                _cachedNames = ReadSessionNames();
-                _cachedFiles = FindRecentRollouts(45);
+                RefreshSessionNamesIfChanged();
+                _cachedFiles = FindRecentRollouts(16);
             }
 
             if (_cachedFiles.Count == 0)
@@ -367,6 +371,21 @@ namespace CodexTray
             return list;
         }
 
+        private void RefreshSessionNamesIfChanged()
+        {
+            if (!File.Exists(_indexPath)) return;
+            try
+            {
+                FileInfo fi = new FileInfo(_indexPath);
+                if (fi.LastWriteTimeUtc == _lastIndexMtimeUtc && fi.Length == _lastIndexSize)
+                    return;
+                _lastIndexMtimeUtc = fi.LastWriteTimeUtc;
+                _lastIndexSize = fi.Length;
+                _cachedNames = ReadSessionNames();
+            }
+            catch { }
+        }
+
         private Dictionary<string, string> ReadSessionNames()
         {
             Dictionary<string, string> names = new Dictionary<string, string>();
@@ -488,14 +507,14 @@ namespace CodexTray
             if (size == entry.Offset)
                 return entry;
 
-            // Stream in 64 KB chunks; skip huge lines (>256 KB, e.g. base64 images) without allocating strings!
+            // Reuse 32 KB buffer and MemoryStream so polling allocates almost zero heap memory!
             try
             {
                 using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                 {
                     fs.Seek(entry.Offset, SeekOrigin.Begin);
-                    byte[] buf = new byte[65536];
-                    MemoryStream lineBuf = new MemoryStream(4096);
+                    byte[] buf = _readBuf;
+                    _lineBuf.SetLength(0);
                     bool skippingHuge = false;
                     long pos = entry.Offset;
                     long lastCommittedPos = entry.Offset;
@@ -512,7 +531,7 @@ namespace CodexTray
                                 long lineEndPos = pos + i + 1;
                                 if (!skippingHuge)
                                 {
-                                    if (lineBuf.Length == 0)
+                                    if (_lineBuf.Length == 0)
                                     {
                                         if (segLen > 20 &&
                                             (ContainsBytes(buf, segStart, segLen, K_STARTED) ||
@@ -524,11 +543,11 @@ namespace CodexTray
                                             ProcessEventLine(Encoding.UTF8.GetString(buf, segStart, segLen), entry);
                                         }
                                     }
-                                    else if (lineBuf.Length + segLen <= 262144)
+                                    else if (_lineBuf.Length + segLen <= 262144)
                                     {
-                                        lineBuf.Write(buf, segStart, segLen);
-                                        byte[] lb = lineBuf.GetBuffer();
-                                        int lLen = (int)lineBuf.Length;
+                                        _lineBuf.Write(buf, segStart, segLen);
+                                        byte[] lb = _lineBuf.GetBuffer();
+                                        int lLen = (int)_lineBuf.Length;
                                         if (lLen > 20 &&
                                             (ContainsBytes(lb, 0, lLen, K_STARTED) ||
                                              ContainsBytes(lb, 0, lLen, K_COMPLETE) ||
@@ -540,7 +559,7 @@ namespace CodexTray
                                         }
                                     }
                                 }
-                                lineBuf.SetLength(0);
+                                _lineBuf.SetLength(0);
                                 skippingHuge = false;
                                 lastCommittedPos = lineEndPos;
                                 segStart = i + 1;
@@ -550,19 +569,20 @@ namespace CodexTray
                         if (!skippingHuge && segStart < n)
                         {
                             int rem = n - segStart;
-                            if (lineBuf.Length + rem > 262144)
+                            if (_lineBuf.Length + rem > 262144)
                             {
-                                lineBuf.SetLength(0);
+                                _lineBuf.SetLength(0);
                                 skippingHuge = true;
                             }
                             else
                             {
-                                lineBuf.Write(buf, segStart, rem);
+                                _lineBuf.Write(buf, segStart, rem);
                             }
                         }
                         pos += n;
                     }
 
+                    _lineBuf.SetLength(0);
                     entry.Offset = lastCommittedPos;
                 }
             }

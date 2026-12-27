@@ -276,6 +276,14 @@ namespace CodexTray
         [DllImport("kernel32.dll")]
         private static extern bool GlobalUnlock(IntPtr hMem);
 
+        [DllImport("kernel32.dll")]
+        private static extern bool SetProcessWorkingSetSize(IntPtr hProcess, IntPtr dwMinimumWorkingSetSize, IntPtr dwMaximumWorkingSetSize);
+
+        public static void TrimWorkingSet()
+        {
+            try { SetProcessWorkingSetSize(Process.GetCurrentProcess().Handle, new IntPtr(-1), new IntPtr(-1)); } catch { }
+        }
+
         public static void ApplyToolWindowStyles(IntPtr hwnd)
         {
             int exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);

@@ -536,7 +536,7 @@ namespace CodexTray
             if (_popupOpen)
             {
                 bg = _palette.PillActiveBg;
-                bd = Color.FromArgb(0x70, _palette.Accent.R, _palette.Accent.G, _palette.Accent.B);
+                bd = _palette.PillHoverBorder;
                 showBorder = true;
             }
             else if (_hovered)

@@ -23,42 +23,52 @@ namespace CodexTray
         private string _statusLogText = "";
         private bool _isSending;
 
-        private Border _outerBorder;
-        private StackPanel _root;
-        private Border _updateBtn;
-        private TextBlock _updateText;
-        private TextBlock _badgeText;
-        private Ellipse _badgeDot;
+        private Border _rootBorder;
+        private Button _updateBtn;
+        private Ellipse _statusDot;
+        private TextBlock _statusBadgeText;
+
+        // Card 1: 5h & weekly limits (mirrors TempTray CPU card)
+        private TextBlock _planText;
         private TextBlock _pct5Big;
-        private Border _bar5Fill;
+        private TextBlock _resetSubText;
         private Border _bar5Track;
-        private TextBlock _resetLine;
-        private TextBlock _planLine;
-        private SparklineGraph _spark5;
-        private TextBlock _weeklyPctText;
-        private Border _bar7Fill;
+        private Border _bar5Fill;
+        private TextBlock _mUsedText;
+        private TextBlock _mWeekText;
+        private TextBlock _mWeekDateText;
+        private SparklineGraph _remChart;
         private Border _bar7Track;
-        private TextBlock _weeklyResetText;
-        private TextBlock _selCountText;
+        private Border _bar7Fill;
+        private TextBlock _weekBarLeft;
+        private TextBlock _weekBarRight;
+
+        // Card 2: Chats & auto-continue (mirrors TempTray GPU card)
+        private TextBlock _selCountSub;
+        private TextBlock _autoStatusBig;
         private StackPanel _chatListPanel;
         private string _lastChatListKey;
-
+        private Border _pillAutoAfterReset;
+        private Border _pillOnlyLimit;
         private TextBox _msgBox;
         private TextBox _bufBox;
-        private Border _sendNowBtn;
-        private TextBlock _sendNowText;
+        private Button _modeUiBtn;
+        private Button _modeCliBtn;
+        private Button _sendNowBtn;
         private TextBlock _logLine;
 
-        private Border _autoToggle;
-        private Border _onlyLimitToggle;
-        private Border _modeUiPill;
-        private Border _modeCliPill;
-        private Border _layoutStackedPill;
-        private Border _layoutHorizPill;
-        private Border _layoutCompactPill;
-        private Border _autostartBtn;
+        // Footer (100% identical structure to TempTray!)
+        private Button _btnStacked;
+        private Button _btnHoriz;
+        private Button _btnCompact;
+        private Button _btnIv1;
+        private Button _btnIv2;
+        private Button _btnIv5;
+        private Button _btnStyle;
+        private Button _btnAutostart;
         private Ellipse _autostartDot;
-        private TextBlock _autostartText;
+        private TextBlock _autostartLabel;
+        private Button _btnExit;
 
         public event Action LayoutChanged;
         public event Action SettingsChanged;
@@ -75,8 +85,8 @@ namespace CodexTray
             _isLight = isLight;
             _palette = Palette.Create(isLight);
 
-            Title = "CodexTray Panel";
-            Width = 420;
+            Title = "CodexTray";
+            Width = 368; // 344 card + 12*2 shadow margin (exact TempTray width!)
             SizeToContent = SizeToContent.Height;
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
@@ -86,6 +96,8 @@ namespace CodexTray
             ResizeMode = ResizeMode.NoResize;
             UseLayoutRounding = true;
             SnapsToDevicePixels = true;
+            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
+            TextOptions.SetTextRenderingMode(this, TextRenderingMode.ClearType);
 
             BuildUi();
         }
@@ -112,9 +124,16 @@ namespace CodexTray
             _updateUrl = url;
             if (_updateBtn != null)
             {
-                _updateBtn.Visibility = string.IsNullOrEmpty(tag) ? Visibility.Collapsed : Visibility.Visible;
-                if (_updateText != null && !string.IsNullOrEmpty(tag))
-                    _updateText.Text = "↑ " + tag;
+                if (!string.IsNullOrEmpty(tag))
+                {
+                    _updateBtn.Content = "↑ Update";
+                    _updateBtn.ToolTip = Loc.T("Новая версия " + tag, "New version " + tag);
+                    _updateBtn.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    _updateBtn.Visibility = Visibility.Collapsed;
+                }
             }
         }
 
@@ -127,232 +146,253 @@ namespace CodexTray
         public void SetSendingState(bool sending)
         {
             _isSending = sending;
-            if (_sendNowText != null)
-                _sendNowText.Text = sending
+            if (_sendNowBtn != null)
+            {
+                _sendNowBtn.Content = sending
                     ? Loc.T("Отправляю…", "Sending…")
-                    : Loc.T("Продолжить выбранные сейчас", "Continue selected now");
-            if (_sendNowBtn != null) _sendNowBtn.Opacity = sending ? 0.7 : 1.0;
+                    : Loc.T("▶  Продолжить", "▶  Continue now");
+                _sendNowBtn.IsEnabled = !sending;
+            }
         }
 
         private void BuildUi()
         {
-            _outerBorder = new Border
+            Grid outer = new Grid { Margin = new Thickness(12) };
+
+            _rootBorder = new Border
             {
-                Margin = new Thickness(10),
-                CornerRadius = new CornerRadius(14),
+                Width = 344,
+                CornerRadius = new CornerRadius(12),
                 Background = Theme.FreezeBrush(_palette.PopupBg),
                 BorderBrush = Theme.FreezeBrush(_palette.PopupBorder),
                 BorderThickness = new Thickness(1),
                 Padding = new Thickness(14, 12, 14, 12),
                 Effect = new DropShadowEffect
                 {
-                    BlurRadius = 22,
+                    BlurRadius = 18,
                     ShadowDepth = 4,
-                    Opacity = _isLight ? 0.22 : 0.60,
+                    Opacity = _isLight ? 0.22 : 0.55,
                     Color = Colors.Black
                 }
             };
 
-            _root = new StackPanel();
-            _outerBorder.Child = _root;
-            Content = _outerBorder;
+            StackPanel main = new StackPanel();
 
-            // --- HEADER ---
-            Grid hdr = new Grid { Margin = new Thickness(2, 0, 2, 10) };
-            hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            // --- HEADER (exact TempTray layout) ---
+            Grid header = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            StackPanel titleRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            FrameworkElement logo = Theme.CreateCodexIcon(20, _palette.Accent, Colors.White);
-            logo.Margin = new Thickness(0, 0, 8, 0);
-            titleRow.Children.Add(logo);
-            titleRow.Children.Add(new TextBlock
+            TextBlock title = new TextBlock
             {
-                Text = "CodexTray",
+                Text = Loc.T("Лимиты Codex", "Codex Limits"),
                 FontFamily = Theme.DisplayFont,
-                FontSize = 15,
+                FontSize = 14.5,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = Theme.FreezeBrush(_palette.ValueText),
+                TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center
-            });
-            Grid.SetColumn(titleRow, 0);
-            hdr.Children.Add(titleRow);
-
-            StackPanel rightHdr = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-
-            _updateText = new TextBlock
-            {
-                Text = string.IsNullOrEmpty(_updateTag) ? "" : ("↑ " + _updateTag),
-                FontFamily = Theme.UiFont,
-                FontSize = 10.5,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = Theme.FreezeBrush(Color.FromRgb(0x34, 0xD3, 0x99))
             };
-            _updateBtn = MakePillButton(_updateText, Color.FromArgb(0x28, 0x34, 0xD3, 0x99), Color.FromArgb(0x55, 0x34, 0xD3, 0x99), new Thickness(7, 3, 7, 3), delegate
-            {
-                try
-                {
-                    Process.Start(new ProcessStartInfo(string.IsNullOrEmpty(_updateUrl) ? UpdateChecker.LatestReleasePageUrl : _updateUrl) { UseShellExecute = true });
-                }
-                catch { }
-            });
-            _updateBtn.Margin = new Thickness(0, 0, 5, 0);
+            Grid.SetColumn(title, 0);
+            header.Children.Add(title);
+
+            // Compact update pill
+            _updateBtn = MakeSmallHeaderButton("↑ Update",
+                _isLight ? Color.FromArgb(0x22, 0x02, 0x84, 0xC7) : Color.FromArgb(0x28, 0x38, 0xBD, 0xF8),
+                _isLight ? Color.FromArgb(0x55, 0x02, 0x84, 0xC7) : Color.FromArgb(0x58, 0x38, 0xBD, 0xF8),
+                _isLight ? Color.FromRgb(0x03, 0x69, 0xA1) : Color.FromRgb(0xE0, 0xF2, 0xFE));
+            _updateBtn.Margin = new Thickness(6, 0, 5, 0);
             _updateBtn.Visibility = string.IsNullOrEmpty(_updateTag) ? Visibility.Collapsed : Visibility.Visible;
-            rightHdr.Children.Add(_updateBtn);
-
-            TextBlock langTxt = new TextBlock
+            _updateBtn.Click += delegate
             {
-                Text = Loc.IsRu ? "RU" : "EN",
-                FontFamily = Theme.UiFont, FontSize = 10.3, FontWeight = FontWeights.SemiBold,
-                Foreground = Theme.FreezeBrush(_palette.ValueText)
+                string url = string.IsNullOrEmpty(_updateUrl) ? UpdateChecker.LatestReleasePageUrl : _updateUrl;
+                try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
             };
-            Border langBtn = MakePillButton(langTxt, _palette.ButtonBg, _palette.CardBorder, new Thickness(7, 3, 7, 3), delegate
+            Grid.SetColumn(_updateBtn, 1);
+            header.Children.Add(_updateBtn);
+
+            // Language mini-pill (RU / EN)
+            Button langBtn = MakeSmallHeaderButton(Loc.IsRu ? "RU" : "EN",
+                _palette.ButtonBg, _palette.CardBorder, _palette.MutedText);
+            langBtn.Margin = new Thickness(0, 0, 5, 0);
+            langBtn.ToolTip = Loc.T("Язык: RU / EN", "Language: RU / EN");
+            langBtn.Click += delegate
             {
                 string next = Loc.IsRu ? "en" : "ru";
                 _config.Language = next;
                 Loc.SetLanguage(next);
                 _config.Save();
                 if (LanguageChanged != null) LanguageChanged();
-            });
-            langBtn.Margin = new Thickness(0, 0, 5, 0);
-            langBtn.ToolTip = Loc.T("Переключить язык (RU / EN)", "Switch language (RU / EN)");
-            rightHdr.Children.Add(langBtn);
-
-            TextBlock heartTxt = new TextBlock
-            {
-                Text = "♥", FontFamily = Theme.UiFont, FontSize = 11.5,
-                Foreground = Theme.FreezeBrush(Color.FromRgb(0xF4, 0x72, 0xB6))
             };
-            Border heartBtn = MakePillButton(heartTxt, Color.FromArgb(0x20, 0xF4, 0x72, 0xB6), Color.FromArgb(0x38, 0xF4, 0x72, 0xB6), new Thickness(7, 2, 7, 2), delegate
-            {
-                if (SupportRequested != null) SupportRequested();
-            });
-            heartBtn.Margin = new Thickness(0, 0, 6, 0);
-            heartBtn.ToolTip = Loc.T("Поддержать проект", "Support project");
-            rightHdr.Children.Add(heartBtn);
+            Grid.SetColumn(langBtn, 2);
+            header.Children.Add(langBtn);
 
-            Border badge = new Border
+            // Heart button (exact TempTray!)
+            Button heartBtn = MakeSmallHeaderButton("♥",
+                _palette.ButtonBg, _palette.CardBorder, Color.FromRgb(0xF4, 0x72, 0xB6));
+            heartBtn.FontSize = 11.5;
+            heartBtn.Padding = new Thickness(7, 2, 7, 2);
+            heartBtn.Margin = new Thickness(0, 0, 5, 0);
+            heartBtn.ToolTip = Loc.T("Поддержать проект", "Support project");
+            heartBtn.Click += delegate { if (SupportRequested != null) SupportRequested(); };
+            Grid.SetColumn(heartBtn, 3);
+            header.Children.Add(heartBtn);
+
+            // Status pill (exact TempTray!)
+            Border statusPill = new Border
             {
-                CornerRadius = new CornerRadius(99),
+                CornerRadius = new CornerRadius(9),
+                Background = Theme.FreezeBrush(_palette.ButtonBg),
+                Padding = new Thickness(8, 3, 8, 3),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            StackPanel statusSp = new StackPanel { Orientation = Orientation.Horizontal };
+            _statusDot = new Ellipse { Width = 6, Height = 6, Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center };
+            _statusBadgeText = new TextBlock
+            {
+                Text = "Live", FontFamily = Theme.UiFont, FontSize = 10.5,
+                Foreground = Theme.FreezeBrush(_palette.MutedText), VerticalAlignment = VerticalAlignment.Center
+            };
+            statusSp.Children.Add(_statusDot);
+            statusSp.Children.Add(_statusBadgeText);
+            statusPill.Child = statusSp;
+            Grid.SetColumn(statusPill, 4);
+            header.Children.Add(statusPill);
+            main.Children.Add(header);
+
+            // --- CARD 1: LIMITS (mirrors TempTray CPU card!) ---
+            Border limCard = BuildLimitsCard();
+            limCard.Margin = new Thickness(0, 0, 0, 9);
+            main.Children.Add(limCard);
+
+            // --- CARD 2: CHATS & AUTO-CONTINUE (mirrors TempTray GPU card!) ---
+            Border chatCard = BuildAutoContinueCard();
+            chatCard.Margin = new Thickness(0, 0, 0, 10);
+            main.Children.Add(chatCard);
+
+            // --- FOOTER (100% identical to TempTray!) ---
+            main.Children.Add(BuildFooter());
+
+            _rootBorder.Child = main;
+            outer.Children.Add(_rootBorder);
+            Content = outer;
+        }
+
+        private Border BuildCardContainer()
+        {
+            return new Border
+            {
+                CornerRadius = new CornerRadius(9),
                 Background = Theme.FreezeBrush(_palette.CardBg),
                 BorderBrush = Theme.FreezeBrush(_palette.CardBorder),
                 BorderThickness = new Thickness(1),
-                Padding = new Thickness(8, 3, 8, 3)
+                Padding = new Thickness(12, 10, 12, 10)
             };
-            StackPanel bsp = new StackPanel { Orientation = Orientation.Horizontal };
-            _badgeDot = new Ellipse { Width = 6.5, Height = 6.5, Fill = Theme.FreezeBrush(_palette.MutedText), Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center };
-            _badgeText = new TextBlock { Text = "Live", FontFamily = Theme.UiFont, FontSize = 10.5, FontWeight = FontWeights.Medium, Foreground = Theme.FreezeBrush(_palette.ValueText) };
-            bsp.Children.Add(_badgeDot);
-            bsp.Children.Add(_badgeText);
-            badge.Child = bsp;
-            rightHdr.Children.Add(badge);
+        }
 
-            Grid.SetColumn(rightHdr, 2);
-            hdr.Children.Add(rightHdr);
-            _root.Children.Add(hdr);
+        private Border BuildLimitsCard()
+        {
+            Border card = BuildCardContainer();
+            StackPanel sp = new StackPanel();
 
-            // --- CARD 1: LIMITS + SPARKLINE ---
-            Border limCard = MakeCard(new Thickness(13, 11, 13, 10), new Thickness(0, 0, 0, 9));
-            StackPanel limSp = new StackPanel();
+            // Top row: cyan icon + label/plan + big % / reset sub
+            Grid top = new Grid();
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            Grid lTop = new Grid();
-            lTop.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            lTop.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            FrameworkElement icon = Theme.CreateCodexIcon(22, Color.FromRgb(0x38, 0xBD, 0xF8), Color.FromRgb(0x0F, 0x17, 0x2A));
+            icon.Margin = new Thickness(0, 0, 10, 0);
+            icon.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(icon, 0);
+            top.Children.Add(icon);
 
-            StackPanel lMeta = new StackPanel();
-            lMeta.Children.Add(new TextBlock
+            StackPanel nameStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            nameStack.Children.Add(new TextBlock
             {
                 Text = Loc.T("5-ЧАСОВОЙ ЛИМИТ", "5-HOUR LIMIT"),
                 FontFamily = Theme.UiFont, FontSize = 9.5, FontWeight = FontWeights.SemiBold,
                 Foreground = Theme.FreezeBrush(_palette.LabelText)
             });
-            _planLine = new TextBlock
+            _planText = new TextBlock
             {
                 Text = Loc.T("План Plus", "Plus plan"),
-                FontFamily = Theme.DisplayFont, FontSize = 12.2, FontWeight = FontWeights.SemiBold,
-                Foreground = Theme.FreezeBrush(_palette.ValueText), Margin = new Thickness(0, 1, 0, 0)
+                FontFamily = Theme.UiFont, FontSize = 12.0, FontWeight = FontWeights.SemiBold,
+                Foreground = Theme.FreezeBrush(_palette.ValueText)
             };
-            lMeta.Children.Add(_planLine);
-            Grid.SetColumn(lMeta, 0);
-            lTop.Children.Add(lMeta);
+            nameStack.Children.Add(_planText);
+            Grid.SetColumn(nameStack, 1);
+            top.Children.Add(nameStack);
 
+            StackPanel pctStack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Right };
             _pct5Big = new TextBlock
             {
-                Text = "—%",
-                FontFamily = Theme.DisplayFont, FontSize = 27, FontWeight = FontWeights.SemiBold,
-                Foreground = Theme.FreezeBrush(_palette.ValueText), VerticalAlignment = VerticalAlignment.Center
+                Text = "—%", FontFamily = Theme.DisplayFont, FontSize = 26, FontWeight = FontWeights.SemiBold,
+                HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, -4, 0, -2)
             };
-            Grid.SetColumn(_pct5Big, 1);
-            lTop.Children.Add(_pct5Big);
-            limSp.Children.Add(lTop);
+            _resetSubText = new TextBlock
+            {
+                Text = Loc.T("сброс —", "reset —"), FontFamily = Theme.UiFont, FontSize = 9.5,
+                Foreground = Theme.FreezeBrush(_palette.MutedText), HorizontalAlignment = HorizontalAlignment.Right
+            };
+            pctStack.Children.Add(_pct5Big);
+            pctStack.Children.Add(_resetSubText);
+            Grid.SetColumn(pctStack, 2);
+            top.Children.Add(pctStack);
+            sp.Children.Add(top);
 
+            // Thin 4px progress bar (exact TempTray!)
             _bar5Track = new Border
             {
-                Height = 6, CornerRadius = new CornerRadius(3),
+                Height = 4, CornerRadius = new CornerRadius(2),
                 Background = Theme.FreezeBrush(_palette.BarTrack),
-                Margin = new Thickness(0, 7, 0, 6), ClipToBounds = true
+                Margin = new Thickness(0, 8, 0, 5), ClipToBounds = true
             };
             _bar5Fill = new Border
             {
-                Height = 6, CornerRadius = new CornerRadius(3),
+                Height = 4, CornerRadius = new CornerRadius(2),
                 HorizontalAlignment = HorizontalAlignment.Left, Width = 0,
                 Background = Theme.FreezeBrush(_palette.Accent)
             };
             _bar5Track.Child = _bar5Fill;
-            limSp.Children.Add(_bar5Track);
+            sp.Children.Add(_bar5Track);
 
-            _resetLine = new TextBlock
-            {
-                Text = Loc.T("Сброс: определяю…", "Reset: detecting…"),
-                FontFamily = Theme.UiFont, FontSize = 11.1,
-                Foreground = Theme.FreezeBrush(_palette.ValueText),
-                Margin = new Thickness(0, 0, 0, 7)
-            };
-            limSp.Children.Add(_resetLine);
+            // 3-column metrics row (exact TempTray!)
+            Grid metrics = new Grid();
+            metrics.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            metrics.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            metrics.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            _mUsedText = MakeMetricText(Loc.T("Потрачено —%", "Used —%"));
+            _mWeekText = MakeMetricText(Loc.T("Нед. —%", "Weekly —%"));
+            _mWeekText.HorizontalAlignment = HorizontalAlignment.Center;
+            _mWeekDateText = MakeMetricText("—");
+            _mWeekDateText.HorizontalAlignment = HorizontalAlignment.Right;
+            Grid.SetColumn(_mUsedText, 0);
+            Grid.SetColumn(_mWeekText, 1);
+            Grid.SetColumn(_mWeekDateText, 2);
+            metrics.Children.Add(_mUsedText);
+            metrics.Children.Add(_mWeekText);
+            metrics.Children.Add(_mWeekDateText);
+            sp.Children.Add(metrics);
 
-            Grid spHdr = new Grid { Margin = new Thickness(0, 0, 0, 2) };
-            spHdr.Children.Add(new TextBlock
-            {
-                Text = Loc.T("ИСТОРИЯ ОСТАТКА", "REMAINING HISTORY"),
-                FontFamily = Theme.UiFont, FontSize = 8.8, FontWeight = FontWeights.SemiBold,
-                Foreground = Theme.FreezeBrush(_palette.MutedText)
-            });
-            spHdr.Children.Add(new TextBlock
-            {
-                Text = "0–100%",
-                FontFamily = Theme.UiFont, FontSize = 8.8,
-                Foreground = Theme.FreezeBrush(_palette.MutedText),
-                HorizontalAlignment = HorizontalAlignment.Right
-            });
-            limSp.Children.Add(spHdr);
+            // Single clean wide sparkline chart (Remaining 0-100%, TempTray styling)
+            Border singleChart = MakeChartBox(Loc.T("ИСТОРИЯ ОСТАТКА", "REMAINING HISTORY"), "0–100%", out _remChart);
+            singleChart.Margin = new Thickness(0, 7, 0, 0);
+            sp.Children.Add(singleChart);
 
-            Border chartWrap = new Border
-            {
-                CornerRadius = new CornerRadius(7),
-                Background = Theme.FreezeBrush(_palette.CardAltBg),
-                Padding = new Thickness(2, 1, 2, 1),
-                Height = 46,
-                Margin = new Thickness(0, 0, 0, 8)
-            };
-            _spark5 = new SparklineGraph();
-            chartWrap.Child = _spark5;
-            limSp.Children.Add(chartWrap);
-
-            Grid wRow = new Grid();
+            // Subtle weekly bar row
+            Grid wRow = new Grid { Margin = new Thickness(0, 8, 0, 0) };
             wRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             wRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             wRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            _weeklyPctText = new TextBlock
-            {
-                Text = Loc.T("Недельный: —", "Weekly: —"),
-                FontFamily = Theme.UiFont, FontSize = 10.2, FontWeight = FontWeights.Medium,
-                Foreground = Theme.FreezeBrush(_palette.LabelText), VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 8, 0)
-            };
-            Grid.SetColumn(_weeklyPctText, 0);
-            wRow.Children.Add(_weeklyPctText);
+            _weekBarLeft = MakeMetricText(Loc.T("Недельный", "Weekly"));
+            _weekBarLeft.FontSize = 9.5;
+            _weekBarLeft.Margin = new Thickness(0, 0, 8, 0);
+            Grid.SetColumn(_weekBarLeft, 0);
+            wRow.Children.Add(_weekBarLeft);
 
             _bar7Track = new Border
             {
@@ -370,120 +410,173 @@ namespace CodexTray
             Grid.SetColumn(_bar7Track, 1);
             wRow.Children.Add(_bar7Track);
 
-            _weeklyResetText = new TextBlock
+            _weekBarRight = MakeMetricText("");
+            _weekBarRight.FontSize = 9.5;
+            _weekBarRight.Margin = new Thickness(8, 0, 0, 0);
+            Grid.SetColumn(_weekBarRight, 2);
+            wRow.Children.Add(_weekBarRight);
+            sp.Children.Add(wRow);
+
+            card.Child = sp;
+            return card;
+        }
+
+        private Border MakeChartBox(string title, string rangeLabel, out SparklineGraph graph)
+        {
+            StackPanel box = new StackPanel();
+            Grid hdr = new Grid { Margin = new Thickness(0, 0, 0, 2) };
+            hdr.Children.Add(new TextBlock
             {
-                Text = "",
-                FontFamily = Theme.UiFont, FontSize = 9.8,
-                Foreground = Theme.FreezeBrush(_palette.MutedText), VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(8, 0, 0, 0)
+                Text = title, FontFamily = Theme.UiFont, FontSize = 8.6, FontWeight = FontWeights.SemiBold,
+                Foreground = Theme.FreezeBrush(_palette.MutedText)
+            });
+            hdr.Children.Add(new TextBlock
+            {
+                Text = rangeLabel, FontFamily = Theme.UiFont, FontSize = 8.6,
+                Foreground = Theme.FreezeBrush(_palette.MutedText), HorizontalAlignment = HorizontalAlignment.Right
+            });
+            box.Children.Add(hdr);
+
+            Border wrap = new Border
+            {
+                Height = 44, CornerRadius = new CornerRadius(5),
+                Background = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x0A, 0x00, 0x00, 0x00) : Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF)),
+                BorderBrush = Theme.FreezeBrush(_palette.CardBorder),
+                BorderThickness = new Thickness(1),
+                ClipToBounds = true
             };
-            Grid.SetColumn(_weeklyResetText, 2);
-            wRow.Children.Add(_weeklyResetText);
-            limSp.Children.Add(wRow);
+            graph = new SparklineGraph();
+            wrap.Child = graph;
+            box.Children.Add(wrap);
+            return new Border { Child = box };
+        }
 
-            limCard.Child = limSp;
-            _root.Children.Add(limCard);
+        private Border BuildAutoContinueCard()
+        {
+            Border card = BuildCardContainer();
+            StackPanel sp = new StackPanel();
 
-            // --- CARD 2: MULTI-CHAT CHECKLIST ---
-            Border chatCard = MakeCard(new Thickness(12, 10, 8, 10), new Thickness(0, 0, 0, 9));
-            StackPanel chSp = new StackPanel();
+            // Top row matching TempTray GPU card
+            Grid top = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            Grid chHdr = new Grid { Margin = new Thickness(0, 0, 4, 6) };
-            _selCountText = new TextBlock
+            FrameworkElement loopIcon = Theme.CreateInfinityDotIcon(22, Color.FromRgb(0x34, 0xD3, 0x99));
+            loopIcon.Margin = new Thickness(0, 0, 10, 0);
+            loopIcon.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(loopIcon, 0);
+            top.Children.Add(loopIcon);
+
+            StackPanel nameStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            nameStack.Children.Add(new TextBlock
             {
-                Text = Loc.T("ЧАТЫ ДЛЯ ПРОДОЛЖЕНИЯ", "CHATS TO CONTINUE"),
+                Text = Loc.T("АВТОПРОДОЛЖЕНИЕ", "AUTO-CONTINUE"),
                 FontFamily = Theme.UiFont, FontSize = 9.5, FontWeight = FontWeights.SemiBold,
-                Foreground = Theme.FreezeBrush(_palette.LabelText), VerticalAlignment = VerticalAlignment.Center
-            };
-            chHdr.Children.Add(_selCountText);
-
-            TextBlock refTxt = new TextBlock
+                Foreground = Theme.FreezeBrush(_palette.LabelText)
+            });
+            _selCountSub = new TextBlock
             {
-                Text = Loc.T("⟳ Обновить", "⟳ Refresh"),
-                FontFamily = Theme.UiFont, FontSize = 9.8,
+                Text = Loc.T("Выбрано чатов: 0", "Selected: 0"),
+                FontFamily = Theme.UiFont, FontSize = 11.8, FontWeight = FontWeights.SemiBold,
                 Foreground = Theme.FreezeBrush(_palette.ValueText)
             };
-            Border refBtn = MakePillButton(refTxt, _palette.ButtonBg, _palette.CardBorder, new Thickness(7, 2, 7, 2), delegate
+            nameStack.Children.Add(_selCountSub);
+            Grid.SetColumn(nameStack, 1);
+            top.Children.Add(nameStack);
+
+            StackPanel rightCtrl = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            Button refBtn = MakeSmallHeaderButton("↻", _palette.ButtonBg, _palette.CardBorder, _palette.ValueText);
+            refBtn.FontSize = 11.5;
+            refBtn.Padding = new Thickness(7, 1, 7, 2);
+            refBtn.Margin = new Thickness(0, 0, 6, 0);
+            refBtn.ToolTip = Loc.T("Обновить список чатов", "Refresh chats");
+            refBtn.Click += delegate { _lastChatListKey = null; if (RefreshThreadsRequested != null) RefreshThreadsRequested(); };
+            rightCtrl.Children.Add(refBtn);
+
+            _autoStatusBig = new TextBlock
             {
-                _lastChatListKey = null;
-                if (RefreshThreadsRequested != null) RefreshThreadsRequested();
+                Text = "ON", FontFamily = Theme.DisplayFont, FontSize = 13.5, FontWeight = FontWeights.SemiBold,
+                Foreground = Theme.FreezeBrush(Color.FromRgb(0x34, 0xD3, 0x99)),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            rightCtrl.Children.Add(_autoStatusBig);
+            Grid.SetColumn(rightCtrl, 2);
+            top.Children.Add(rightCtrl);
+            sp.Children.Add(top);
+
+            // Multi-chat compact tile list (matches TempTray core tiles!)
+            sp.Children.Add(new TextBlock
+            {
+                Text = Loc.T("ЧАТЫ", "CHATS"),
+                FontFamily = Theme.UiFont, FontSize = 9.0, FontWeight = FontWeights.SemiBold,
+                Foreground = Theme.FreezeBrush(_palette.MutedText), Margin = new Thickness(0, 0, 0, 4)
             });
-            refBtn.HorizontalAlignment = HorizontalAlignment.Right;
-            chHdr.Children.Add(refBtn);
-            chSp.Children.Add(chHdr);
 
             ScrollViewer sv = new ScrollViewer
             {
-                MaxHeight = 148,
+                MaxHeight = 142,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                Padding = new Thickness(0, 0, 4, 0)
+                Margin = new Thickness(0, 0, 0, 8),
+                Resources = BuildThinScrollbarResources()
             };
             _chatListPanel = new StackPanel();
             sv.Content = _chatListPanel;
-            chSp.Children.Add(sv);
-            chatCard.Child = chSp;
-            _root.Children.Add(chatCard);
+            sp.Children.Add(sv);
 
-            // --- CARD 3: AUTO-CONTINUE CONTROLS ---
-            Border actCard = MakeCard(new Thickness(12, 10, 12, 10), new Thickness(0, 0, 0, 9));
-            StackPanel actSp = new StackPanel();
+            // Two sleek compact toggle chips (mirrors TempTray aesthetic)
+            UniformGrid toggleGrid = new UniformGrid { Columns = 2, Margin = new Thickness(0, 0, 0, 7) };
+            _pillAutoAfterReset = MakeToggleChip(Loc.T("Авто после сброса", "Auto after reset"), _config.AutoEnabled, delegate
+            {
+                _config.AutoEnabled = !_config.AutoEnabled;
+                _config.Save();
+                UpdateToggleHighlights();
+                if (SettingsChanged != null) SettingsChanged();
+            });
+            _pillAutoAfterReset.Margin = new Thickness(0, 0, 3, 0);
 
-            _autoToggle = BuildCheckRow(
-                Loc.T("Автоматически продолжать после сброса", "Auto-continue after limit reset"),
-                _config.AutoEnabled, true, delegate
-                {
-                    _config.AutoEnabled = !_config.AutoEnabled;
-                    _config.Save();
-                    UpdateCheckVisual(_autoToggle, _config.AutoEnabled);
-                    if (SettingsChanged != null) SettingsChanged();
-                });
-            actSp.Children.Add(_autoToggle);
+            _pillOnlyLimit = MakeToggleChip(Loc.T("Только при лимите", "Only on limit"), _config.OnlyOnLimit, delegate
+            {
+                _config.OnlyOnLimit = !_config.OnlyOnLimit;
+                _config.Save();
+                UpdateToggleHighlights();
+                if (SettingsChanged != null) SettingsChanged();
+            });
+            _pillOnlyLimit.Margin = new Thickness(3, 0, 0, 0);
+            toggleGrid.Children.Add(_pillAutoAfterReset);
+            toggleGrid.Children.Add(_pillOnlyLimit);
+            sp.Children.Add(toggleGrid);
 
-            _onlyLimitToggle = BuildCheckRow(
-                Loc.T("Только если чат остановился из-за лимита", "Only when stopped by usage limit"),
-                _config.OnlyOnLimit, false, delegate
-                {
-                    _config.OnlyOnLimit = !_config.OnlyOnLimit;
-                    _config.Save();
-                    UpdateCheckVisual(_onlyLimitToggle, _config.OnlyOnLimit);
-                    if (SettingsChanged != null) SettingsChanged();
-                });
-            actSp.Children.Add(_onlyLimitToggle);
-
-            Grid msgRow = new Grid { Margin = new Thickness(0, 6, 0, 6) };
+            // Text + Delay single compact row
+            Grid msgRow = new Grid { Margin = new Thickness(0, 0, 0, 7) };
             msgRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             msgRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             msgRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            msgRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(46) });
+            msgRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(40) });
 
             msgRow.Children.Add(new TextBlock
             {
-                Text = Loc.T("Текст:", "Text:"),
-                FontFamily = Theme.UiFont, FontSize = 10.5,
-                Foreground = Theme.FreezeBrush(_palette.MutedText),
-                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0)
+                Text = Loc.T("Текст:", "Text:"), FontFamily = Theme.UiFont, FontSize = 10.2,
+                Foreground = Theme.FreezeBrush(_palette.MutedText), VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 6, 0)
             });
-
             _msgBox = MakeTextBox(_config.Message);
             _msgBox.LostFocus += delegate { SaveInputs(); };
             Border msgWrap = WrapInput(_msgBox);
-            Grid.SetColumn(msgWrap, 1);
             msgWrap.Margin = new Thickness(0, 0, 8, 0);
+            Grid.SetColumn(msgWrap, 1);
             msgRow.Children.Add(msgWrap);
 
-            TextBlock bufLbl = new TextBlock
+            TextBlock dLbl = new TextBlock
             {
-                Text = Loc.T("Задержка, с:", "Delay, s:"),
-                FontFamily = Theme.UiFont, FontSize = 10.0,
-                Foreground = Theme.FreezeBrush(_palette.MutedText),
-                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 0),
-                ToolTip = Loc.T(
-                    "Сколько секунд подождать после сброса лимита, чтобы сервер точно обновился",
-                    "Extra seconds to wait after limit reset so the server finishes resetting")
+                Text = Loc.T("Задержка:", "Delay:"), FontFamily = Theme.UiFont, FontSize = 9.8,
+                Foreground = Theme.FreezeBrush(_palette.MutedText), VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 4, 0),
+                ToolTip = Loc.T("Секунд ожидания после сброса лимита", "Extra seconds to wait after reset")
             };
-            Grid.SetColumn(bufLbl, 2);
-            msgRow.Children.Add(bufLbl);
+            Grid.SetColumn(dLbl, 2);
+            msgRow.Children.Add(dLbl);
 
             _bufBox = MakeTextBox(_config.BufferSec.ToString());
             _bufBox.TextAlignment = TextAlignment.Center;
@@ -491,274 +584,304 @@ namespace CodexTray
             Border bufWrap = WrapInput(_bufBox);
             Grid.SetColumn(bufWrap, 3);
             msgRow.Children.Add(bufWrap);
-            actSp.Children.Add(msgRow);
+            sp.Children.Add(msgRow);
 
-            Grid methRow = new Grid { Margin = new Thickness(0, 0, 0, 8) };
-            methRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            methRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            methRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            // Mode segment + Continue now button (TempTray crisp flat style!)
+            Grid actRow = new Grid();
+            actRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.92, GridUnitType.Star) });
+            actRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(7) });
+            actRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.18, GridUnitType.Star) });
 
-            Border segMode = new Border
-            {
-                CornerRadius = new CornerRadius(7),
-                Background = Theme.FreezeBrush(_palette.CardAltBg),
-                Padding = new Thickness(2)
-            };
-            StackPanel segSp = new StackPanel { Orientation = Orientation.Horizontal };
-            _modeUiPill = MakeSegPill(Loc.T("Скрытно (UI)", "Stealth UI"), delegate
-            {
-                _config.SendMethod = "ui"; _config.Save(); UpdateToggleHighlights();
-            });
-            _modeCliPill = MakeSegPill("CLI queue", delegate
-            {
-                _config.SendMethod = "cli"; _config.Save(); UpdateToggleHighlights();
-            });
-            segSp.Children.Add(_modeUiPill);
-            segSp.Children.Add(_modeCliPill);
-            segMode.Child = segSp;
-            Grid.SetColumn(segMode, 0);
-            methRow.Children.Add(segMode);
+            Border modeTrack = MakeSegmentTrack();
+            UniformGrid modeGrp = new UniformGrid { Columns = 2 };
+            _modeUiBtn = MakeSegmentButton(Loc.T("Скрытно", "Stealth"), 10.2, new Thickness(2, 0, 2, 0));
+            _modeUiBtn.Height = 22;
+            _modeUiBtn.Click += delegate { _config.SendMethod = "ui"; _config.Save(); UpdateToggleHighlights(); };
+            _modeCliBtn = MakeSegmentButton("CLI", 10.2, new Thickness(2, 0, 2, 0));
+            _modeCliBtn.Height = 22;
+            _modeCliBtn.Margin = new Thickness(2, 0, 0, 0);
+            _modeCliBtn.Click += delegate { _config.SendMethod = "cli"; _config.Save(); UpdateToggleHighlights(); };
+            modeGrp.Children.Add(_modeUiBtn);
+            modeGrp.Children.Add(_modeCliBtn);
+            modeTrack.Child = modeGrp;
+            Grid.SetColumn(modeTrack, 0);
+            actRow.Children.Add(modeTrack);
 
-            TextBlock autoHint = new TextBlock
-            {
-                Text = Loc.T("● автоопределение", "● auto-detect"),
-                FontFamily = Theme.UiFont, FontSize = 9.4,
-                Foreground = Theme.FreezeBrush(Color.FromRgb(0x34, 0xD3, 0x99)),
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            Grid.SetColumn(autoHint, 2);
-            methRow.Children.Add(autoHint);
-            actSp.Children.Add(methRow);
-
-            _sendNowText = new TextBlock
-            {
-                Text = _isSending ? Loc.T("Отправляю…", "Sending…") : Loc.T("Продолжить выбранные сейчас", "Continue selected now"),
-                FontFamily = Theme.UiFont, FontSize = 11.4, FontWeight = FontWeights.SemiBold,
-                Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center
-            };
-            LinearGradientBrush ctaGrad = new LinearGradientBrush(
-                Color.FromRgb(0x7C, 0x3A, 0xED),
-                Color.FromRgb(0x63, 0x66, 0xF1),
-                new Point(0, 0), new Point(1, 0));
-            ctaGrad.Freeze();
-            _sendNowBtn = new Border
-            {
-                CornerRadius = new CornerRadius(8),
-                Background = ctaGrad,
-                Padding = new Thickness(10, 7, 10, 7),
-                Child = _sendNowText,
-                Cursor = Cursors.Hand
-            };
-            _sendNowBtn.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
-            {
-                e.Handled = true;
-                SaveInputs();
-                if (ContinueNowRequested != null) ContinueNowRequested();
-            };
-            actSp.Children.Add(_sendNowBtn);
+            _sendNowBtn = MakeActionButton(Loc.T("▶  Продолжить", "▶  Continue now"), false);
+            _sendNowBtn.Height = 30;
+            _sendNowBtn.Background = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x20, 0x02, 0x84, 0xC7) : Color.FromArgb(0x28, 0x38, 0xBD, 0xF8));
+            _sendNowBtn.BorderBrush = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x55, 0x02, 0x84, 0xC7) : Color.FromArgb(0x58, 0x38, 0xBD, 0xF8));
+            _sendNowBtn.Foreground = Theme.FreezeBrush(_isLight ? Color.FromRgb(0x03, 0x69, 0xA1) : Color.FromRgb(0xE0, 0xF2, 0xFE));
+            _sendNowBtn.Click += delegate { SaveInputs(); if (ContinueNowRequested != null) ContinueNowRequested(); };
+            Grid.SetColumn(_sendNowBtn, 2);
+            actRow.Children.Add(_sendNowBtn);
+            sp.Children.Add(actRow);
 
             _logLine = new TextBlock
             {
-                Text = string.IsNullOrEmpty(_statusLogText) ? Loc.T("Мониторинг активен", "Monitoring active") : _statusLogText,
-                FontFamily = Theme.UiFont, FontSize = 9.5,
+                Text = string.IsNullOrEmpty(_statusLogText)
+                    ? Loc.T("Автоопределение поля · готов", "Auto-detect active · ready")
+                    : _statusLogText,
+                FontFamily = Theme.UiFont, FontSize = 9.2,
                 Foreground = Theme.FreezeBrush(_palette.MutedText),
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                Margin = new Thickness(2, 6, 2, 0)
+                Margin = new Thickness(1, 6, 1, 0)
             };
-            actSp.Children.Add(_logLine);
+            sp.Children.Add(_logLine);
 
-            actCard.Child = actSp;
-            _root.Children.Add(actCard);
+            card.Child = sp;
+            return card;
+        }
 
-            // --- FOOTER BAR (clean, symmetrical — no Left/Tray toggle) ---
-            Grid f1 = new Grid { Margin = new Thickness(0, 0, 0, 6) };
-            f1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            f1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        private UIElement BuildFooter()
+        {
+            StackPanel sp = new StackPanel();
 
-            Border laySeg = new Border { CornerRadius = new CornerRadius(8), Background = Theme.FreezeBrush(_palette.CardBg), BorderBrush = Theme.FreezeBrush(_palette.CardBorder), BorderThickness = new Thickness(1), Padding = new Thickness(2) };
-            StackPanel laySp = new StackPanel { Orientation = Orientation.Horizontal };
-            _layoutStackedPill = MakeSegPill(Loc.T("2 стр.", "2 rows"), delegate { _config.SetLayoutMode(WidgetLayoutMode.Stacked); _config.Save(); UpdateToggleHighlights(); if (LayoutChanged != null) LayoutChanged(); });
-            _layoutHorizPill = MakeSegPill(Loc.T("1 стр.", "1 row"), delegate { _config.SetLayoutMode(WidgetLayoutMode.Horizontal); _config.Save(); UpdateToggleHighlights(); if (LayoutChanged != null) LayoutChanged(); });
-            _layoutCompactPill = MakeSegPill(Loc.T("Комп.", "Mini"), delegate { _config.SetLayoutMode(WidgetLayoutMode.Compact); _config.Save(); UpdateToggleHighlights(); if (LayoutChanged != null) LayoutChanged(); });
-            laySp.Children.Add(_layoutStackedPill);
-            laySp.Children.Add(_layoutHorizPill);
-            laySp.Children.Add(_layoutCompactPill);
-            laySeg.Child = laySp;
-            laySeg.HorizontalAlignment = HorizontalAlignment.Left;
-            Grid.SetColumn(laySeg, 0);
-            f1.Children.Add(laySeg);
+            // Row 1: exact TempTray edge-to-edge layout + interval segments
+            Grid r1 = new Grid();
+            r1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.55, GridUnitType.Star) });
+            r1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+            r1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
 
-            TextBlock bgTxt = new TextBlock { Text = Loc.T("🎨  Фон виджета", "🎨  Pill style"), FontFamily = Theme.UiFont, FontSize = 10.3, Foreground = Theme.FreezeBrush(_palette.ValueText) };
-            Border bgBtn = MakePillButton(bgTxt, _palette.CardBg, _palette.CardBorder, new Thickness(12, 5, 12, 5), delegate
-            {
-                if (ColorDialogRequested != null) ColorDialogRequested();
-            });
-            Grid.SetColumn(bgBtn, 1);
-            f1.Children.Add(bgBtn);
-            _root.Children.Add(f1);
+            Border layoutTrack = MakeSegmentTrack();
+            UniformGrid layoutGroup = new UniformGrid { Columns = 3, Rows = 1 };
+            _btnStacked = MakeSegmentButton(Loc.T("2 стр.", "2 rows"), 11.0, new Thickness(4, 0, 4, 0));
+            _btnStacked.Click += delegate { _config.SetLayoutMode(WidgetLayoutMode.Stacked); _config.Save(); UpdateToggleHighlights(); if (LayoutChanged != null) LayoutChanged(); };
+            _btnHoriz = MakeSegmentButton(Loc.T("1 стр.", "1 row"), 11.0, new Thickness(4, 0, 4, 0));
+            _btnHoriz.Margin = new Thickness(2, 0, 2, 0);
+            _btnHoriz.Click += delegate { _config.SetLayoutMode(WidgetLayoutMode.Horizontal); _config.Save(); UpdateToggleHighlights(); if (LayoutChanged != null) LayoutChanged(); };
+            _btnCompact = MakeSegmentButton(Loc.T("Комп.", "Mini"), 11.0, new Thickness(4, 0, 4, 0));
+            _btnCompact.Click += delegate { _config.SetLayoutMode(WidgetLayoutMode.Compact); _config.Save(); UpdateToggleHighlights(); if (LayoutChanged != null) LayoutChanged(); };
+            layoutGroup.Children.Add(_btnStacked);
+            layoutGroup.Children.Add(_btnHoriz);
+            layoutGroup.Children.Add(_btnCompact);
+            layoutTrack.Child = layoutGroup;
+            Grid.SetColumn(layoutTrack, 0);
+            r1.Children.Add(layoutTrack);
 
-            Grid f2 = new Grid();
-            f2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            f2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            string sUnit = Loc.T("с", "s");
+            Border ivTrack = MakeSegmentTrack();
+            UniformGrid ivGroup = new UniformGrid { Columns = 3, Rows = 1 };
+            _btnIv1 = MakeSegmentButton("1" + sUnit, 11.0, new Thickness(2, 0, 2, 0));
+            _btnIv1.Click += delegate { _config.IntervalMs = 1000; _config.Save(); UpdateToggleHighlights(); };
+            _btnIv2 = MakeSegmentButton("2" + sUnit, 11.0, new Thickness(2, 0, 2, 0));
+            _btnIv2.Margin = new Thickness(2, 0, 2, 0);
+            _btnIv2.Click += delegate { _config.IntervalMs = 2000; _config.Save(); UpdateToggleHighlights(); };
+            _btnIv5 = MakeSegmentButton("5" + sUnit, 11.0, new Thickness(2, 0, 2, 0));
+            _btnIv5.Click += delegate { _config.IntervalMs = 5000; _config.Save(); UpdateToggleHighlights(); };
+            ivGroup.Children.Add(_btnIv1);
+            ivGroup.Children.Add(_btnIv2);
+            ivGroup.Children.Add(_btnIv5);
+            ivTrack.Child = ivGroup;
+            Grid.SetColumn(ivTrack, 2);
+            r1.Children.Add(ivTrack);
+            sp.Children.Add(r1);
 
-            StackPanel autoSp = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-            _autostartDot = new Ellipse { Width = 6.5, Height = 6.5, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
-            _autostartText = new TextBlock { Text = Loc.T("Автозапуск", "Autostart"), FontFamily = Theme.UiFont, FontSize = 10.6, Foreground = Theme.FreezeBrush(_palette.ValueText) };
+            // Row 2: exact TempTray 3-button row (Style | Autostart | Exit)
+            Grid r2 = new Grid { Margin = new Thickness(0, 7, 0, 0) };
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.12, GridUnitType.Star) });
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(7) });
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.22, GridUnitType.Star) });
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(7) });
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.76, GridUnitType.Star) });
+
+            _btnStyle = MakeActionButton(Loc.T("🎨  Фон", "🎨  Style"), false);
+            _btnStyle.Click += delegate { if (ColorDialogRequested != null) ColorDialogRequested(); };
+            Grid.SetColumn(_btnStyle, 0);
+            r2.Children.Add(_btnStyle);
+
+            _btnAutostart = MakeActionButton("", false);
+            StackPanel autoSp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+            _autostartDot = new Ellipse { Width = 6, Height = 6, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
+            _autostartLabel = new TextBlock { Text = Loc.T("Автозапуск", "Autostart"), FontFamily = Theme.UiFont, FontSize = 11.0, VerticalAlignment = VerticalAlignment.Center };
             autoSp.Children.Add(_autostartDot);
-            autoSp.Children.Add(_autostartText);
-            _autostartBtn = MakePillButton(autoSp, _palette.CardBg, _palette.CardBorder, new Thickness(12, 6, 12, 6), delegate
-            {
-                Interop.SetAutostart(!Interop.IsAutostartEnabled());
-                UpdateToggleHighlights();
-                if (SettingsChanged != null) SettingsChanged();
-            });
-            _autostartBtn.Margin = new Thickness(0, 0, 6, 0);
-            Grid.SetColumn(_autostartBtn, 0);
-            f2.Children.Add(_autostartBtn);
+            autoSp.Children.Add(_autostartLabel);
+            _btnAutostart.Content = autoSp;
+            _btnAutostart.Click += delegate { Interop.SetAutostart(!Interop.IsAutostartEnabled()); UpdateToggleHighlights(); if (SettingsChanged != null) SettingsChanged(); };
+            Grid.SetColumn(_btnAutostart, 2);
+            r2.Children.Add(_btnAutostart);
 
-            TextBlock exitTxt = new TextBlock { Text = Loc.T("Выход", "Exit"), FontFamily = Theme.UiFont, FontSize = 10.6, Foreground = Theme.FreezeBrush(_palette.ValueText) };
-            Border exitBtn = MakePillButton(exitTxt, _palette.CardBg, _palette.CardBorder, new Thickness(18, 6, 18, 6), delegate
-            {
-                if (ExitRequested != null) ExitRequested();
-            });
-            Grid.SetColumn(exitBtn, 1);
-            f2.Children.Add(exitBtn);
-            _root.Children.Add(f2);
+            _btnExit = MakeActionButton(Loc.T("Выход", "Exit"), true);
+            _btnExit.Click += delegate { if (ExitRequested != null) ExitRequested(); };
+            Grid.SetColumn(_btnExit, 4);
+            r2.Children.Add(_btnExit);
+            sp.Children.Add(r2);
 
             UpdateToggleHighlights();
+            return sp;
         }
 
-        private void SaveInputs()
+        private ResourceDictionary BuildThinScrollbarResources()
         {
-            if (_msgBox != null)
-            {
-                string m = _msgBox.Text.Trim();
-                if (m.Length > 0) _config.Message = m;
-            }
-            if (_bufBox != null)
-            {
-                int b;
-                if (int.TryParse(_bufBox.Text.Trim(), out b))
-                    _config.BufferSec = Math.Max(5, Math.Min(600, b));
-                _bufBox.Text = _config.BufferSec.ToString();
-            }
-            _config.Save();
+            string thumbHex = _isLight ? "#55000000" : "#44FFFFFF";
+            string xaml =
+                "<ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>" +
+                "<Style TargetType='{x:Type ScrollBar}'>" +
+                "<Setter Property='Width' Value='5'/>" +
+                "<Setter Property='MinWidth' Value='5'/>" +
+                "<Setter Property='Margin' Value='3,2,0,2'/>" +
+                "<Setter Property='Background' Value='Transparent'/>" +
+                "<Setter Property='Template'><Setter.Value>" +
+                "<ControlTemplate TargetType='{x:Type ScrollBar}'>" +
+                "<Track x:Name='PART_Track' IsDirectionReversed='true'>" +
+                "<Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType='{x:Type Thumb}'>" +
+                "<Border CornerRadius='2.5' Background='" + thumbHex + "'/>" +
+                "</ControlTemplate></Thumb.Template></Thumb></Track.Thumb>" +
+                "</Track></ControlTemplate></Setter.Value></Setter></Style></ResourceDictionary>";
+            return (ResourceDictionary)System.Windows.Markup.XamlReader.Parse(xaml);
         }
 
-        private Border MakeCard(Thickness pad, Thickness margin)
+        private TextBlock MakeMetricText(string text)
         {
-            return new Border
+            return new TextBlock
             {
-                CornerRadius = new CornerRadius(11),
-                Background = Theme.FreezeBrush(_palette.CardBg),
-                BorderBrush = Theme.FreezeBrush(_palette.CardBorder),
-                BorderThickness = new Thickness(1),
-                Padding = pad,
-                Margin = margin
+                Text = text, FontFamily = Theme.UiFont, FontSize = 10.2,
+                Foreground = Theme.FreezeBrush(_palette.LabelText)
             };
         }
 
-        private Border MakePillButton(UIElement child, Color bg, Color border, Thickness pad, Action onClick)
+        private Border MakeToggleChip(string text, bool active, Action onClick)
         {
-            Border b = new Border
-            {
-                CornerRadius = new CornerRadius(7),
-                Background = Theme.FreezeBrush(bg),
-                BorderBrush = Theme.FreezeBrush(border),
-                BorderThickness = new Thickness(1),
-                Padding = pad,
-                Child = child,
-                Cursor = Cursors.Hand
-            };
-            b.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
-            {
-                e.Handled = true;
-                if (onClick != null) onClick();
-            };
-            return b;
-        }
-
-        private Border MakeSegPill(string text, Action onClick)
-        {
-            TextBlock tb = new TextBlock
-            {
-                Text = text, FontFamily = Theme.UiFont, FontSize = 10.0,
-                Foreground = Theme.FreezeBrush(_palette.MutedText),
-                HorizontalAlignment = HorizontalAlignment.Center
-            };
             Border b = new Border
             {
                 CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(9, 4, 9, 4),
-                Child = tb,
-                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(8, 4, 8, 4),
                 Cursor = Cursors.Hand
             };
-            b.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
-            {
-                e.Handled = true;
-                if (onClick != null) onClick();
-            };
+            StackPanel sp = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+            sp.Children.Add(new Ellipse { Width = 5.5, Height = 5.5, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
+            sp.Children.Add(new TextBlock { Text = text, FontFamily = Theme.UiFont, FontSize = 9.8, VerticalAlignment = VerticalAlignment.Center });
+            b.Child = sp;
+            b.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; if (onClick != null) onClick(); };
+            UpdateChipVisual(b, active);
             return b;
         }
 
-        private Border BuildCheckRow(string text, bool isChecked, bool bold, Action onToggle)
+        private void UpdateChipVisual(Border b, bool on)
         {
-            Border wrap = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, Padding = new Thickness(0, 2, 0, 2) };
-            StackPanel sp = new StackPanel { Orientation = Orientation.Horizontal };
-            Border box = new Border
+            if (b == null) return;
+            b.Background = Theme.FreezeBrush(on ? Color.FromArgb(0x22, 0x34, 0xD3, 0x99) : _palette.CardAltBg);
+            b.BorderBrush = Theme.FreezeBrush(on ? Color.FromArgb(0x55, 0x34, 0xD3, 0x99) : _palette.CardBorder);
+            StackPanel sp = b.Child as StackPanel;
+            if (sp != null && sp.Children.Count >= 2)
             {
-                Width = 15, Height = 15, CornerRadius = new CornerRadius(4),
-                BorderThickness = new Thickness(1),
-                Margin = new Thickness(0, 0, 8, 0),
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            box.Child = new TextBlock
-            {
-                Text = "✓", FontFamily = Theme.UiFont, FontSize = 10, FontWeight = FontWeights.Bold,
-                Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -1, 0, 0)
-            };
-            sp.Children.Add(box);
-            sp.Children.Add(new TextBlock
-            {
-                Text = text, FontFamily = Theme.UiFont,
-                FontSize = bold ? 10.8 : 9.8,
-                FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
-                Foreground = Theme.FreezeBrush(bold ? _palette.ValueText : _palette.MutedText),
-                VerticalAlignment = VerticalAlignment.Center
-            });
-            wrap.Child = sp;
-            wrap.Tag = box;
-            UpdateCheckVisual(wrap, isChecked);
-            wrap.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
-            {
-                e.Handled = true;
-                if (onToggle != null) onToggle();
-            };
-            return wrap;
+                ((Ellipse)sp.Children[0]).Fill = Theme.FreezeBrush(on ? Color.FromRgb(0x34, 0xD3, 0x99) : _palette.MutedText);
+                ((TextBlock)sp.Children[1]).Foreground = Theme.FreezeBrush(on ? _palette.ValueText : _palette.MutedText);
+            }
         }
 
-        private void UpdateCheckVisual(Border row, bool isChecked)
+        private Border MakeSegmentTrack()
         {
-            if (row == null) return;
-            Border box = row.Tag as Border;
-            if (box == null) return;
-            box.Background = Theme.FreezeBrush(isChecked ? _palette.Accent : _palette.CardAltBg);
-            box.BorderBrush = Theme.FreezeBrush(isChecked ? _palette.Accent : _palette.CardBorder);
-            TextBlock tb = box.Child as TextBlock;
-            if (tb != null) tb.Visibility = isChecked ? Visibility.Visible : Visibility.Hidden;
+            return new Border
+            {
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(3),
+                BorderThickness = new Thickness(1),
+                Background = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x0D, 0x00, 0x00, 0x00) : Color.FromRgb(0x13, 0x15, 0x1B)),
+                BorderBrush = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x14, 0x00, 0x00, 0x00) : Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF))
+            };
+        }
+
+        private Button MakeSegmentButton(string text, double fontSize, Thickness padding)
+        {
+            Button btn = new Button
+            {
+                Content = text, FontFamily = Theme.UiFont, FontSize = fontSize,
+                Padding = padding, BorderThickness = new Thickness(1),
+                Background = Brushes.Transparent, BorderBrush = Brushes.Transparent,
+                Foreground = Theme.FreezeBrush(_palette.MutedText),
+                Cursor = Cursors.Hand, Height = 26,
+                HorizontalAlignment = HorizontalAlignment.Stretch, Tag = "off"
+            };
+            ControlTemplate tpl = new ControlTemplate(typeof(Button));
+            FrameworkElementFactory bd = new FrameworkElementFactory(typeof(Border), "bd");
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(5.5));
+            bd.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            bd.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            bd.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            bd.SetBinding(Border.PaddingProperty, new System.Windows.Data.Binding("Padding") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
+            cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+            bd.AppendChild(cp);
+            tpl.VisualTree = bd;
+            MultiTrigger hov = new MultiTrigger();
+            hov.Conditions.Add(new Condition { Property = Button.IsMouseOverProperty, Value = true });
+            hov.Conditions.Add(new Condition { Property = Button.TagProperty, Value = "off" });
+            hov.Setters.Add(new Setter(Border.BackgroundProperty, Theme.FreezeBrush(_isLight ? Color.FromArgb(0x0E, 0x00, 0x00, 0x00) : Color.FromArgb(0x16, 0xFF, 0xFF, 0xFF)), "bd"));
+            tpl.Triggers.Add(hov);
+            btn.Template = tpl;
+            return btn;
+        }
+
+        private Button MakeSmallHeaderButton(string text, Color bg, Color border, Color fg)
+        {
+            Button btn = new Button
+            {
+                Content = text, FontFamily = Theme.UiFont, FontSize = 10.0, FontWeight = FontWeights.SemiBold,
+                Foreground = Theme.FreezeBrush(fg), Background = Theme.FreezeBrush(bg),
+                BorderBrush = Theme.FreezeBrush(border), BorderThickness = new Thickness(1),
+                Padding = new Thickness(7, 2, 7, 2), VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand
+            };
+            ControlTemplate tpl = new ControlTemplate(typeof(Button));
+            FrameworkElementFactory bd = new FrameworkElementFactory(typeof(Border), "bd");
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(9));
+            bd.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            bd.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            bd.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            bd.SetBinding(Border.PaddingProperty, new System.Windows.Data.Binding("Padding") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
+            cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+            bd.AppendChild(cp);
+            tpl.VisualTree = bd;
+            Trigger h = new Trigger { Property = Button.IsMouseOverProperty, Value = true };
+            h.Setters.Add(new Setter(Border.BackgroundProperty, Theme.FreezeBrush(_palette.ButtonHoverBg), "bd"));
+            tpl.Triggers.Add(h);
+            btn.Template = tpl;
+            return btn;
+        }
+
+        private Button MakeActionButton(string text, bool isDangerHover)
+        {
+            Button btn = new Button
+            {
+                Content = text, FontFamily = Theme.UiFont, FontSize = 11.0, FontWeight = FontWeights.Medium,
+                Foreground = Theme.FreezeBrush(_isLight ? Color.FromRgb(0x37, 0x41, 0x51) : Color.FromRgb(0xD8, 0xDC, 0xE4)),
+                Background = Theme.FreezeBrush(_isLight ? Color.FromArgb(0xE0, 0xFF, 0xFF, 0xFF) : Color.FromRgb(0x23, 0x26, 0x2E)),
+                BorderBrush = Theme.FreezeBrush(_isLight ? Color.FromArgb(0x1A, 0x00, 0x00, 0x00) : Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF)),
+                BorderThickness = new Thickness(1), Padding = new Thickness(6, 0, 6, 0),
+                Height = 32, Cursor = Cursors.Hand, HorizontalAlignment = HorizontalAlignment.Stretch
+            };
+            ControlTemplate tpl = new ControlTemplate(typeof(Button));
+            FrameworkElementFactory bd = new FrameworkElementFactory(typeof(Border), "bd");
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
+            bd.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            bd.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            bd.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            bd.SetBinding(Border.PaddingProperty, new System.Windows.Data.Binding("Padding") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
+            cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+            bd.AppendChild(cp);
+            tpl.VisualTree = bd;
+            Trigger h = new Trigger { Property = Button.IsMouseOverProperty, Value = true };
+            h.Setters.Add(new Setter(Border.BackgroundProperty,
+                Theme.FreezeBrush(isDangerHover
+                    ? Color.FromArgb(0x36, 0xEF, 0x44, 0x44)
+                    : _palette.ButtonHoverBg), "bd"));
+            tpl.Triggers.Add(h);
+            btn.Template = tpl;
+            return btn;
         }
 
         private TextBox MakeTextBox(string val)
         {
             return new TextBox
             {
-                Text = val ?? "",
-                FontFamily = Theme.UiFont,
-                FontSize = 10.8,
-                Background = Brushes.Transparent,
-                BorderThickness = new Thickness(0),
+                Text = val ?? "", FontFamily = Theme.UiFont, FontSize = 10.5,
+                Background = Brushes.Transparent, BorderThickness = new Thickness(0),
                 Foreground = Theme.FreezeBrush(_palette.ValueText),
                 CaretBrush = Theme.FreezeBrush(_palette.Accent),
                 VerticalContentAlignment = VerticalAlignment.Center
@@ -778,35 +901,65 @@ namespace CodexTray
             };
         }
 
-        private void SetSegActive(Border b, bool active)
+        private void SaveInputs()
+        {
+            if (_msgBox != null && _msgBox.Text.Trim().Length > 0)
+                _config.Message = _msgBox.Text.Trim();
+            if (_bufBox != null)
+            {
+                int b;
+                if (int.TryParse(_bufBox.Text.Trim(), out b))
+                    _config.BufferSec = Math.Max(5, Math.Min(600, b));
+                _bufBox.Text = _config.BufferSec.ToString();
+            }
+            _config.Save();
+        }
+
+        private void SetSegActive(Button b, bool active)
         {
             if (b == null) return;
-            b.Background = Theme.FreezeBrush(active ? _palette.ButtonActiveBg : Colors.Transparent);
-            TextBlock tb = b.Child as TextBlock;
-            if (tb != null)
-            {
-                tb.Foreground = Theme.FreezeBrush(active ? _palette.ValueText : _palette.MutedText);
-                tb.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
-            }
+            b.Tag = active ? "on" : "off";
+            b.Background = Theme.FreezeBrush(active
+                ? (_isLight ? Color.FromRgb(0xFF, 0xFF, 0xFF) : Color.FromRgb(0x28, 0x2C, 0x36))
+                : Colors.Transparent);
+            b.BorderBrush = Theme.FreezeBrush(active ? _palette.CardBorder : Colors.Transparent);
+            b.Foreground = Theme.FreezeBrush(active ? _palette.ValueText : _palette.MutedText);
+            b.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
         }
 
         private void UpdateToggleHighlights()
         {
             WidgetLayoutMode mode = _config.GetLayoutMode();
-            SetSegActive(_layoutStackedPill, mode == WidgetLayoutMode.Stacked);
-            SetSegActive(_layoutHorizPill, mode == WidgetLayoutMode.Horizontal);
-            SetSegActive(_layoutCompactPill, mode == WidgetLayoutMode.Compact);
-            SetSegActive(_modeUiPill, _config.SendMethod != "cli");
-            SetSegActive(_modeCliPill, _config.SendMethod == "cli");
+            SetSegActive(_btnStacked, mode == WidgetLayoutMode.Stacked);
+            SetSegActive(_btnHoriz, mode == WidgetLayoutMode.Horizontal);
+            SetSegActive(_btnCompact, mode == WidgetLayoutMode.Compact);
+
+            SetSegActive(_btnIv1, _config.IntervalMs <= 1200);
+            SetSegActive(_btnIv2, _config.IntervalMs > 1200 && _config.IntervalMs <= 3000);
+            SetSegActive(_btnIv5, _config.IntervalMs > 3000);
+
+            SetSegActive(_modeUiBtn, _config.SendMethod != "cli");
+            SetSegActive(_modeCliBtn, _config.SendMethod == "cli");
+
+            UpdateChipVisual(_pillAutoAfterReset, _config.AutoEnabled);
+            UpdateChipVisual(_pillOnlyLimit, _config.OnlyOnLimit);
+
+            if (_autoStatusBig != null)
+            {
+                _autoStatusBig.Text = _config.AutoEnabled ? Loc.T("Вкл", "ON") : Loc.T("Выкл", "OFF");
+                _autoStatusBig.Foreground = Theme.FreezeBrush(_config.AutoEnabled ? Color.FromRgb(0x34, 0xD3, 0x99) : _palette.MutedText);
+            }
 
             bool autoOn = Interop.IsAutostartEnabled();
-            if (_autostartBtn != null)
+            if (_btnAutostart != null)
             {
-                _autostartBtn.Background = Theme.FreezeBrush(autoOn ? Color.FromArgb(0x28, 0x34, 0xD3, 0x99) : _palette.CardBg);
-                _autostartBtn.BorderBrush = Theme.FreezeBrush(autoOn ? Color.FromArgb(0x66, 0x34, 0xD3, 0x99) : _palette.CardBorder);
+                _btnAutostart.Background = Theme.FreezeBrush(autoOn ? Color.FromArgb(0x26, 0x34, 0xD3, 0x99) : (_isLight ? Color.FromArgb(0xE0, 0xFF, 0xFF, 0xFF) : Color.FromRgb(0x23, 0x26, 0x2E)));
+                _btnAutostart.BorderBrush = Theme.FreezeBrush(autoOn ? Color.FromArgb(0x55, 0x34, 0xD3, 0x99) : _palette.CardBorder);
             }
             if (_autostartDot != null)
                 _autostartDot.Fill = Theme.FreezeBrush(autoOn ? Color.FromRgb(0x34, 0xD3, 0x99) : _palette.MutedText);
+            if (_autostartLabel != null)
+                _autostartLabel.Foreground = Theme.FreezeBrush(autoOn ? _palette.ValueText : _palette.MutedText);
         }
 
         public void UpdateSnapshot(CodexSnapshot snap)
@@ -814,39 +967,37 @@ namespace CodexTray
             _snapshot = snap ?? new CodexSnapshot();
             long now = CodexMonitor.NowEpoch();
 
+            // Status pill
             if (_snapshot.WeeklyBlocked)
             {
-                _badgeDot.Fill = Theme.FreezeBrush(Color.FromRgb(0xEF, 0x44, 0x44));
-                _badgeText.Text = Loc.T("Недельный лимит", "Weekly limit");
+                _statusDot.Fill = Theme.FreezeBrush(Color.FromRgb(0xEF, 0x44, 0x44));
+                _statusBadgeText.Text = Loc.T("Нед. лимит", "Weekly cap");
             }
             else if (_snapshot.AnySelectedLimit5h)
             {
-                _badgeDot.Fill = Theme.FreezeBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
-                _badgeText.Text = Loc.T("Жду сброса", "Waiting reset");
+                _statusDot.Fill = Theme.FreezeBrush(Color.FromRgb(0xFB, 0xBF, 0x24));
+                _statusBadgeText.Text = Loc.T("Жду сброса", "Waiting");
             }
             else if (_snapshot.AnySelectedWorking)
             {
-                _badgeDot.Fill = Theme.FreezeBrush(Color.FromRgb(0x38, 0xBD, 0xF8));
-                _badgeText.Text = Loc.T("Работает", "Working");
+                _statusDot.Fill = Theme.FreezeBrush(Color.FromRgb(0x38, 0xBD, 0xF8));
+                _statusBadgeText.Text = Loc.T("Работает", "Working");
             }
             else
             {
-                _badgeDot.Fill = Theme.FreezeBrush(Color.FromRgb(0x34, 0xD3, 0x99));
-                _badgeText.Text = "Live";
+                _statusDot.Fill = Theme.FreezeBrush(Color.FromRgb(0x34, 0xD3, 0x99));
+                _statusBadgeText.Text = "Codex • Live";
             }
 
             string plan = string.IsNullOrEmpty(_snapshot.PlanType) ? "Plus" :
                 (char.ToUpper(_snapshot.PlanType[0]) + _snapshot.PlanType.Substring(1));
-            _planLine.Text = Loc.T("План " + plan, plan + " plan");
+            _planText.Text = Loc.T("План " + plan, plan + " plan");
 
             double rem5 = _snapshot.Remaining5hPct;
+            double used5 = Math.Max(0, 100.0 - rem5);
             Color qCol = _snapshot.HasRateLimits ? Theme.GetQuotaColor(rem5, _isLight) : _palette.MutedText;
             _pct5Big.Text = _snapshot.HasRateLimits ? (Math.Round(rem5).ToString("0") + "%") : "—%";
             _pct5Big.Foreground = Theme.FreezeBrush(_snapshot.HasRateLimits ? qCol : _palette.MutedText);
-
-            double trackW5 = _bar5Track.ActualWidth > 10 ? _bar5Track.ActualWidth : 344;
-            _bar5Fill.Width = _snapshot.HasRateLimits ? Math.Max(0, trackW5 * (rem5 / 100.0)) : 0;
-            _bar5Fill.Background = Theme.FreezeBrush(qCol);
 
             if (_snapshot.EffectiveResetEpoch.HasValue)
             {
@@ -854,48 +1005,47 @@ namespace CodexTray
                 DateTime dt = CodexMonitor.EpochToLocal(ep);
                 long sendAt = ep + _config.BufferSec;
                 if (now < ep)
-                {
-                    _resetLine.Text = Loc.T(
-                        string.Format("Сброс в {0}  ·  через {1}", dt.ToString("HH:mm:ss"), Theme.FormatDuration(ep - now)),
-                        string.Format("Resets at {0}  ·  in {1}", dt.ToString("HH:mm:ss"), Theme.FormatDuration(ep - now)));
-                    _resetLine.Foreground = Theme.FreezeBrush(_palette.ValueText);
-                }
+                    _resetSubText.Text = Loc.T("↻ " + dt.ToString("HH:mm") + " · " + Theme.FormatCompactCountdown(ep - now),
+                                               "↻ " + dt.ToString("HH:mm") + " · " + Theme.FormatCompactCountdown(ep - now));
                 else if (now < sendAt)
-                {
-                    _resetLine.Text = Loc.T(
-                        string.Format("Сброс прошёл! Пауза: {0}", Theme.FormatDuration(sendAt - now)),
-                        string.Format("Reset passed! Buffer: {0}", Theme.FormatDuration(sendAt - now)));
-                    _resetLine.Foreground = Theme.FreezeBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
-                }
+                    _resetSubText.Text = Loc.T("пауза " + (sendAt - now) + "с", "buffer " + (sendAt - now) + "s");
                 else
-                {
-                    _resetLine.Text = Loc.T(
-                        string.Format("Окно сбросилось в {0}", dt.ToString("HH:mm:ss")),
-                        string.Format("Window reset at {0}", dt.ToString("HH:mm:ss")));
-                    _resetLine.Foreground = Theme.FreezeBrush(Color.FromRgb(0x34, 0xD3, 0x99));
-                }
+                    _resetSubText.Text = Loc.T("сбросилось " + dt.ToString("HH:mm"), "reset " + dt.ToString("HH:mm"));
             }
             else
             {
-                _resetLine.Text = Loc.T("Сброс: нет данных", "Reset: no data");
-                _resetLine.Foreground = Theme.FreezeBrush(_palette.MutedText);
+                _resetSubText.Text = "—";
             }
 
-            _spark5.Update(_snapshot.Remaining5hHistory, qCol, _palette.ChartGrid, _config.HistorySize);
+            double trackW5 = _bar5Track.ActualWidth > 10 ? _bar5Track.ActualWidth : 294;
+            _bar5Fill.Width = _snapshot.HasRateLimits ? Math.Max(0, trackW5 * (rem5 / 100.0)) : 0;
+            _bar5Fill.Background = Theme.FreezeBrush(qCol);
 
             double rem7 = _snapshot.RemainingWeeklyPct;
-            Color wCol = Theme.GetWeeklyColor(rem7, _isLight);
-            _weeklyPctText.Text = _snapshot.HasRateLimits
-                ? Loc.T(string.Format("Нед.: {0:0}%", rem7), string.Format("Weekly: {0:0}%", rem7))
-                : Loc.T("Нед.: —", "Weekly: —");
-            double trackW7 = _bar7Track.ActualWidth > 10 ? _bar7Track.ActualWidth : 160;
+            _mUsedText.Text = _snapshot.HasRateLimits
+                ? Loc.T(string.Format("Расход {0:0}%", used5), string.Format("Used {0:0}%", used5))
+                : Loc.T("Расход —%", "Used —%");
+            _mWeekText.Text = _snapshot.HasRateLimits
+                ? Loc.T(string.Format("Нед. {0:0}%", rem7), string.Format("7d {0:0}%", rem7))
+                : Loc.T("Нед. —%", "7d —%");
+            _mWeekDateText.Text = _snapshot.ResetWeeklyEpoch.HasValue
+                ? Loc.T("до " + CodexMonitor.EpochToLocal(_snapshot.ResetWeeklyEpoch.Value).ToString("dd.MM"),
+                        CodexMonitor.EpochToLocal(_snapshot.ResetWeeklyEpoch.Value).ToString("MM/dd"))
+                : "—";
+
+            _remChart.Update(_snapshot.Remaining5hHistory, qCol, _palette.ChartGrid, _config.HistorySize);
+
+            double trackW7 = _bar7Track.ActualWidth > 10 ? _bar7Track.ActualWidth : 150;
             _bar7Fill.Width = _snapshot.HasRateLimits ? Math.Max(0, trackW7 * (rem7 / 100.0)) : 0;
-            _bar7Fill.Background = Theme.FreezeBrush(wCol);
-            _weeklyResetText.Text = _snapshot.ResetWeeklyEpoch.HasValue
-                ? Loc.T("до " + CodexMonitor.EpochToLocal(_snapshot.ResetWeeklyEpoch.Value).ToString("dd.MM HH:mm"),
-                        "until " + CodexMonitor.EpochToLocal(_snapshot.ResetWeeklyEpoch.Value).ToString("MM/dd HH:mm"))
+            _bar7Fill.Background = Theme.FreezeBrush(Theme.GetWeeklyColor(rem7, _isLight));
+            _weekBarLeft.Text = _snapshot.HasRateLimits
+                ? Loc.T(string.Format("Недельный {0:0}%", rem7), string.Format("Weekly {0:0}%", rem7))
+                : Loc.T("Недельный —", "Weekly —");
+            _weekBarRight.Text = _snapshot.ResetWeeklyEpoch.HasValue
+                ? CodexMonitor.EpochToLocal(_snapshot.ResetWeeklyEpoch.Value).ToString(Loc.IsRu ? "dd.MM HH:mm" : "MM/dd HH:mm")
                 : "";
 
+            // Multi-chat list
             System.Text.StringBuilder keySb = new System.Text.StringBuilder();
             keySb.Append(Loc.IsRu ? "R|" : "E|");
             HashSet<string> sel = new HashSet<string>(_config.SelectedThreadIds ?? new List<string>());
@@ -910,10 +1060,7 @@ namespace CodexTray
                 _lastChatListKey = listKey;
                 RebuildChatList(_snapshot.Threads, sel, now);
             }
-
-            _selCountText.Text = Loc.T(
-                string.Format("ЧАТЫ ДЛЯ ПРОДОЛЖЕНИЯ  ({0})", sel.Count),
-                string.Format("CHATS TO CONTINUE  ({0})", sel.Count));
+            _selCountSub.Text = Loc.T("Выбрано чатов: " + sel.Count, "Selected: " + sel.Count);
             UpdateToggleHighlights();
         }
 
@@ -924,10 +1071,9 @@ namespace CodexTray
             {
                 _chatListPanel.Children.Add(new TextBlock
                 {
-                    Text = Loc.T("Чаты Codex пока не найдены", "No Codex chats found yet"),
-                    FontFamily = Theme.UiFont, FontSize = 10.5,
-                    Foreground = Theme.FreezeBrush(_palette.MutedText),
-                    Margin = new Thickness(4, 10, 4, 10)
+                    Text = Loc.T("Чаты Codex не найдены", "No Codex chats found"),
+                    FontFamily = Theme.UiFont, FontSize = 10.0,
+                    Foreground = Theme.FreezeBrush(_palette.MutedText), Margin = new Thickness(4, 6, 4, 6)
                 });
                 return;
             }
@@ -943,23 +1089,13 @@ namespace CodexTray
                 if (ti.State == ThreadStateKind.Working)
                 { dotCol = Color.FromRgb(0x38, 0xBD, 0xF8); subCol = dotCol; stText = Loc.T("работает", "working"); }
                 else if (ti.State == ThreadStateKind.OldLimit)
-                {
-                    dotCol = _palette.MutedText; subCol = _palette.MutedText;
-                    stText = Loc.T("старый лимит (до сброса)", "old limit hit");
-                }
+                { dotCol = _palette.MutedText; subCol = _palette.MutedText; stText = Loc.T("старый лимит", "old limit"); }
                 else if (ti.State == ThreadStateKind.LongLimit)
-                {
-                    dotCol = Color.FromRgb(0xEF, 0x44, 0x44); subCol = dotCol;
-                    long? eff = CodexMonitor.ComputeEffectiveReset(ti, _snapshot);
-                    stText = eff.HasValue && (eff.Value - now) > 6 * 3600
-                        ? Loc.T("лимит до " + CodexMonitor.EpochToLocal(eff.Value).ToString("dd.MM HH:mm"),
-                                "limit until " + CodexMonitor.EpochToLocal(eff.Value).ToString("MM/dd HH:mm"))
-                        : Loc.T("недельный лимит", "weekly limit");
-                }
+                { dotCol = Color.FromRgb(0xEF, 0x44, 0x44); subCol = dotCol; stText = Loc.T("недельный лимит", "weekly limit"); }
                 else if (ti.State == ThreadStateKind.Limit5h)
-                { dotCol = Color.FromRgb(0xF5, 0x9E, 0x0B); subCol = dotCol; stText = Loc.T("ждёт сброса 5ч", "waiting 5h reset"); }
+                { dotCol = Color.FromRgb(0xFB, 0xBF, 0x24); subCol = dotCol; stText = Loc.T("ждёт сброса 5ч", "waiting 5h"); }
                 else if (ti.State == ThreadStateKind.Completed)
-                { dotCol = Color.FromRgb(0x34, 0xD3, 0x99); subCol = _palette.MutedText; stText = Loc.T("завершён", "completed"); }
+                { dotCol = Color.FromRgb(0x34, 0xD3, 0x99); subCol = _palette.MutedText; stText = Loc.T("завершён", "done"); }
                 else if (ti.State == ThreadStateKind.Aborted)
                 { dotCol = _palette.MutedText; subCol = _palette.MutedText; stText = Loc.T("остановлен", "stopped"); }
                 else
@@ -967,15 +1103,14 @@ namespace CodexTray
 
                 Border row = new Border
                 {
-                    CornerRadius = new CornerRadius(8),
+                    CornerRadius = new CornerRadius(6),
                     Background = Theme.FreezeBrush(isSel ? _palette.CardSelectedBg : _palette.CardAltBg),
-                    BorderBrush = Theme.FreezeBrush(isSel ? _palette.Accent : _palette.CardBorder),
+                    BorderBrush = Theme.FreezeBrush(isSel ? Color.FromArgb(0x66, 0x38, 0xBD, 0xF8) : _palette.CardBorder),
                     BorderThickness = new Thickness(1),
-                    Padding = new Thickness(8, 6, 6, 6),
-                    Margin = new Thickness(0, 0, 0, 4),
+                    Padding = new Thickness(7, 5, 5, 5),
+                    Margin = new Thickness(0, 0, 0, 3),
                     Cursor = Cursors.Hand
                 };
-
                 Grid g = new Grid();
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -984,65 +1119,33 @@ namespace CodexTray
 
                 Border chk = new Border
                 {
-                    Width = 16, Height = 16, CornerRadius = new CornerRadius(4),
-                    Background = Theme.FreezeBrush(isSel ? _palette.Accent : _palette.CardBg),
-                    BorderBrush = Theme.FreezeBrush(isSel ? _palette.Accent : _palette.CardBorder),
-                    BorderThickness = new Thickness(1),
-                    Margin = new Thickness(0, 0, 7, 0),
+                    Width = 14, Height = 14, CornerRadius = new CornerRadius(3.5),
+                    Background = Theme.FreezeBrush(isSel ? Color.FromRgb(0x38, 0xBD, 0xF8) : Colors.Transparent),
+                    BorderBrush = Theme.FreezeBrush(isSel ? Color.FromRgb(0x38, 0xBD, 0xF8) : _palette.MutedText),
+                    BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 6, 0),
                     VerticalAlignment = VerticalAlignment.Center
                 };
                 chk.Child = new TextBlock
                 {
-                    Text = isSel ? "✓" : "", FontFamily = Theme.UiFont, FontSize = 10, FontWeight = FontWeights.Bold,
-                    Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                    Text = isSel ? "✓" : "", FontFamily = Theme.UiFont, FontSize = 9.0, FontWeight = FontWeights.Bold,
+                    Foreground = Theme.FreezeBrush(Color.FromRgb(0x0F, 0x17, 0x2A)),
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(0, -1, 0, 0)
                 };
-                Grid.SetColumn(chk, 0);
-                g.Children.Add(chk);
+                Grid.SetColumn(chk, 0); g.Children.Add(chk);
 
-                Ellipse dot = new Ellipse
-                {
-                    Width = 6.5, Height = 6.5, Fill = Theme.FreezeBrush(dotCol),
-                    Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center
-                };
-                Grid.SetColumn(dot, 1);
-                g.Children.Add(dot);
+                Ellipse dot = new Ellipse { Width = 5.5, Height = 5.5, Fill = Theme.FreezeBrush(dotCol), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
+                Grid.SetColumn(dot, 1); g.Children.Add(dot);
 
                 StackPanel textSp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-                textSp.Children.Add(new TextBlock
-                {
-                    Text = ti.Title, FontFamily = Theme.UiFont, FontSize = 10.6,
-                    Foreground = Theme.FreezeBrush(_palette.ValueText),
-                    TextTrimming = TextTrimming.CharacterEllipsis
-                });
-                string projPrefix = string.IsNullOrEmpty(ti.Project) ? "" : (ti.Project + " · ");
-                textSp.Children.Add(new TextBlock
-                {
-                    Text = projPrefix + stText, FontFamily = Theme.UiFont, FontSize = 8.9,
-                    Foreground = Theme.FreezeBrush(subCol),
-                    TextTrimming = TextTrimming.CharacterEllipsis
-                });
-                Grid.SetColumn(textSp, 2);
-                g.Children.Add(textSp);
+                textSp.Children.Add(new TextBlock { Text = ti.Title, FontFamily = Theme.UiFont, FontSize = 10.0, Foreground = Theme.FreezeBrush(_palette.ValueText), TextTrimming = TextTrimming.CharacterEllipsis });
+                string pfx = string.IsNullOrEmpty(ti.Project) ? "" : (ti.Project + " · ");
+                textSp.Children.Add(new TextBlock { Text = pfx + stText, FontFamily = Theme.UiFont, FontSize = 8.4, Foreground = Theme.FreezeBrush(subCol), TextTrimming = TextTrimming.CharacterEllipsis });
+                Grid.SetColumn(textSp, 2); g.Children.Add(textSp);
 
-                Border openBtn = new Border
-                {
-                    CornerRadius = new CornerRadius(5),
-                    Background = Brushes.Transparent,
-                    Padding = new Thickness(6, 3, 6, 3),
-                    Margin = new Thickness(4, 0, 0, 0),
-                    Cursor = Cursors.Hand,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    ToolTip = Loc.T("Открыть этот чат в Codex", "Open this chat in Codex"),
-                    Child = new TextBlock { Text = "↗", FontFamily = Theme.UiFont, FontSize = 11, FontWeight = FontWeights.Bold, Foreground = Theme.FreezeBrush(_palette.MutedText) }
-                };
-                openBtn.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
-                {
-                    e.Handled = true;
-                    CodexMonitor.OpenThreadDeepLink(tid);
-                };
-                Grid.SetColumn(openBtn, 3);
-                g.Children.Add(openBtn);
+                Border openBtn = new Border { CornerRadius = new CornerRadius(4), Background = Brushes.Transparent, Padding = new Thickness(5, 2, 5, 2), Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center, Child = new TextBlock { Text = "↗", FontFamily = Theme.UiFont, FontSize = 10, Foreground = Theme.FreezeBrush(_palette.MutedText) } };
+                openBtn.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; CodexMonitor.OpenThreadDeepLink(tid); };
+                Grid.SetColumn(openBtn, 3); g.Children.Add(openBtn);
 
                 row.Child = g;
                 row.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
@@ -1055,11 +1158,11 @@ namespace CodexTray
                     _lastChatListKey = null;
                     UpdateSnapshot(_snapshot);
                 };
-
                 _chatListPanel.Children.Add(row);
             }
         }
 
+        // --- SUPPORT / CRYPTO WALLETS DIALOG (identical to TempTray) ---
         public static void ShowSupportDialog(bool isLight)
         {
             Window dlg = new Window
@@ -1092,7 +1195,6 @@ namespace CodexTray
                 Padding = new Thickness(18, 15, 14, 15),
                 Effect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 4, Opacity = isLight ? 0.22 : 0.55, Color = Colors.Black }
             };
-
             StackPanel root = new StackPanel();
             Grid hdr = new Grid { Margin = new Thickness(0, 0, 4, 3) };
             hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -1101,12 +1203,10 @@ namespace CodexTray
             TextBlock title = new TextBlock { FontFamily = Theme.DisplayFont, FontSize = 15.0, FontWeight = FontWeights.SemiBold, Foreground = Theme.FreezeBrush(pal.ValueText), VerticalAlignment = VerticalAlignment.Center };
             title.Inlines.Add(new Run("♥  ") { Foreground = Theme.FreezeBrush(Color.FromRgb(0xF4, 0x72, 0xB6)) });
             title.Inlines.Add(new Run(Loc.T("Поддержать проект", "Support project")));
-            Grid.SetColumn(title, 0);
-            hdr.Children.Add(title);
+            Grid.SetColumn(title, 0); hdr.Children.Add(title);
 
             Border closeBtn = MakeWalletBtn("✕", pal, false, new Thickness(8, 3, 8, 3), delegate { if (onClose != null) onClose(); });
-            Grid.SetColumn(closeBtn, 1);
-            hdr.Children.Add(closeBtn);
+            Grid.SetColumn(closeBtn, 1); hdr.Children.Add(closeBtn);
             root.Children.Add(hdr);
 
             root.Children.Add(new TextBlock
@@ -1118,33 +1218,27 @@ namespace CodexTray
 
             ScrollViewer sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 600, Padding = new Thickness(0, 0, 4, 0) };
             StackPanel list = new StackPanel();
-
             list.Children.Add(BuildWalletGroup("Bitcoin (BTC)", Color.FromRgb(0xF7, 0x93, 0x1A), new string[] {
                 "bc1qmgm8kumzesyp3uvzs00x2l7dkx37gxncxg6aeq",
                 "bc1quz3akscxttvq22u3kg60hqcq4d6up99j3r2s2j"
             }, pal));
-
             list.Children.Add(BuildWalletGroup("Ethereum (ETH)", Color.FromRgb(0x62, 0x7E, 0xEA), new string[] {
                 "0xD944B27A340786b107B3190E6A5C6232fE4fdF1D",
                 "0xfE0A8163Eb49a7d173b3C9C5bC46e28B3A95aF58"
             }, pal));
-
             list.Children.Add(BuildWalletGroup("GRAM (TON)", Color.FromRgb(0x38, 0xBD, 0xF8), new string[] {
                 "UQDz4pObm1jmI5KPgOYDckno1jt5KH4X50wHNiEKCtPIB8iW",
                 "UQDTC2KAZc65Nm2P_50RQ7AYHvhWAYZ6tjaFlkzUyJ0YIFW-",
                 "UQCGVX9IpbBsunHZoy0jlcliB4MZd9_8XCiLGa70vJIsxxRk"
             }, pal));
-
             list.Children.Add(BuildWalletGroup("Solana (SOL)", Color.FromRgb(0x99, 0x45, 0xFF), new string[] {
                 "7ng6DzVquxZdhx4zDfDAM17EwQbH6FEYV8YopbLHUuEz",
                 "CZvKBoecfKfULZP3Bi7s8B7hdTtxUyQ77qWkBhhJJhHh"
             }, pal));
-
             list.Children.Add(BuildWalletGroup("Tron (TRC-20)", Color.FromRgb(0x26, 0xA1, 0x7B), new string[] {
                 "TDuMsoWon25xuW3RCWiJfFkGNfSap4nHaZ",
                 "TTcnfCQeyjVe27YAEVwDWAVAtaYjSAssbw"
             }, pal));
-
             sv.Content = list;
             root.Children.Add(sv);
             outer.Child = root;
@@ -1153,18 +1247,12 @@ namespace CodexTray
 
         private static Border BuildWalletGroup(string network, Color accent, string[] addresses, Palette pal)
         {
-            Border card = new Border
-            {
-                CornerRadius = new CornerRadius(8), Background = Theme.FreezeBrush(pal.CardBg),
-                BorderBrush = Theme.FreezeBrush(pal.CardBorder), BorderThickness = new Thickness(1),
-                Padding = new Thickness(10, 7, 10, 7), Margin = new Thickness(0, 0, 0, 7)
-            };
+            Border card = new Border { CornerRadius = new CornerRadius(8), Background = Theme.FreezeBrush(pal.CardBg), BorderBrush = Theme.FreezeBrush(pal.CardBorder), BorderThickness = new Thickness(1), Padding = new Thickness(10, 7, 10, 7), Margin = new Thickness(0, 0, 0, 7) };
             StackPanel sp = new StackPanel();
             StackPanel netRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 5) };
             netRow.Children.Add(new Ellipse { Width = 6.5, Height = 6.5, Fill = Theme.FreezeBrush(accent), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
             netRow.Children.Add(new TextBlock { Text = network, FontFamily = Theme.UiFont, FontSize = 11.2, FontWeight = FontWeights.SemiBold, Foreground = Theme.FreezeBrush(pal.ValueText) });
             sp.Children.Add(netRow);
-
             for (int i = 0; i < addresses.Length; i++)
             {
                 string addr = addresses[i];
@@ -1172,13 +1260,10 @@ namespace CodexTray
                 r.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
                 r.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 r.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
                 TextBlock num = new TextBlock { Text = (i + 1) + ".", FontFamily = Theme.UiFont, FontSize = 10.5, Foreground = Theme.FreezeBrush(pal.MutedText), VerticalAlignment = VerticalAlignment.Center };
                 Grid.SetColumn(num, 0); r.Children.Add(num);
-
                 TextBlock a = new TextBlock { Text = addr, FontFamily = Theme.MonoFont, FontSize = 9.9, Foreground = Theme.FreezeBrush(pal.ValueText), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 8, 0) };
                 Grid.SetColumn(a, 1); r.Children.Add(a);
-
                 TextBlock lbl = new TextBlock { Text = Loc.T("Копировать", "Copy"), FontFamily = Theme.UiFont, FontSize = 10.2, Foreground = Theme.FreezeBrush(pal.ValueText) };
                 Border btn = new Border { CornerRadius = new CornerRadius(6), Background = Theme.FreezeBrush(pal.ButtonBg), BorderBrush = Theme.FreezeBrush(pal.CardBorder), BorderThickness = new Thickness(1), Padding = new Thickness(9, 3, 9, 3), Child = lbl, Cursor = Cursors.Hand };
                 btn.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
@@ -1204,18 +1289,19 @@ namespace CodexTray
                 BorderBrush = Theme.FreezeBrush(accent ? pal.Accent : pal.CardBorder),
                 BorderThickness = new Thickness(1),
                 Padding = pad, Cursor = Cursors.Hand,
-                Child = new TextBlock { Text = text, FontFamily = Theme.UiFont, FontSize = 10.5, Foreground = Theme.FreezeBrush(accent ? Colors.White : pal.ValueText) }
+                Child = new TextBlock { Text = text, FontFamily = Theme.UiFont, FontSize = 10.5, FontWeight = accent ? FontWeights.SemiBold : FontWeights.Normal, Foreground = Theme.FreezeBrush(accent ? Color.FromRgb(0x0F, 0x17, 0x2A) : pal.ValueText) }
             };
             b.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; };
             b.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; if (onClick != null) onClick(); };
             return b;
         }
 
+        // --- PILL STYLE / COLOR DIALOG (TempTray exact visual twin!) ---
         public static void ShowPillStyleDialog(AppConfig cfg, CodexSnapshot snap, bool isLight, Action onLivePreview)
         {
             Palette pal = Palette.Create(isLight);
             string origStyle = cfg.GetEffectivePillStyle();
-            string origColor = cfg.PillCustomColor ?? "#1A1B24";
+            string origColor = cfg.PillCustomColor ?? "#1A1C22";
             int origOpacity = cfg.PillCustomOpacity;
             bool origBorder = cfg.PillShowBorder;
 
@@ -1237,359 +1323,162 @@ namespace CodexTray
 
             Border outer = new Border
             {
-                Margin = new Thickness(14), CornerRadius = new CornerRadius(14),
+                Margin = new Thickness(14), CornerRadius = new CornerRadius(12),
                 Background = Theme.FreezeBrush(pal.PopupBg),
                 BorderBrush = Theme.FreezeBrush(pal.PopupBorder),
                 BorderThickness = new Thickness(1),
                 Padding = new Thickness(18, 15, 18, 16),
-                Effect = new DropShadowEffect { BlurRadius = 22, ShadowDepth = 4, Opacity = isLight ? 0.24 : 0.62, Color = Colors.Black }
+                Effect = new DropShadowEffect { BlurRadius = 20, ShadowDepth = 4, Opacity = isLight ? 0.24 : 0.60, Color = Colors.Black }
             };
             StackPanel sp = new StackPanel();
 
-            // Header
             Grid hdr = new Grid { Margin = new Thickness(0, 0, 0, 12) };
-            hdr.Children.Add(new TextBlock
-            {
-                Text = Loc.T("Фон виджета", "Widget background"),
-                FontFamily = Theme.DisplayFont, FontSize = 15, FontWeight = FontWeights.SemiBold,
-                Foreground = Theme.FreezeBrush(pal.ValueText), VerticalAlignment = VerticalAlignment.Center
-            });
+            hdr.Children.Add(new TextBlock { Text = Loc.T("Фон виджета", "Widget background"), FontFamily = Theme.DisplayFont, FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = Theme.FreezeBrush(pal.ValueText), VerticalAlignment = VerticalAlignment.Center });
             Border xBtn = MakeWalletBtn("✕", pal, false, new Thickness(8, 3, 8, 3), delegate { dlg.Tag = "cancel"; dlg.Close(); });
             xBtn.HorizontalAlignment = HorizontalAlignment.Right;
             hdr.Children.Add(xBtn);
             sp.Children.Add(hdr);
 
-            // Live taskbar pill preview strip
             Border strip = new Border
             {
                 CornerRadius = new CornerRadius(10),
                 Background = Theme.FreezeBrush(isLight ? Color.FromRgb(0xE8, 0xEC, 0xF3) : Color.FromRgb(0x0E, 0x10, 0x15)),
-                BorderBrush = Theme.FreezeBrush(pal.CardBorder),
-                BorderThickness = new Thickness(1),
-                Height = 70, Margin = new Thickness(0, 0, 0, 12)
+                BorderBrush = Theme.FreezeBrush(pal.CardBorder), BorderThickness = new Thickness(1),
+                Height = 68, Margin = new Thickness(0, 0, 0, 12)
             };
             Grid prevHost = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            Border prevPill = new Border
-            {
-                CornerRadius = new CornerRadius(9),
-                Height = 38, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                Child = prevHost
-            };
+            Border prevPill = new Border { CornerRadius = new CornerRadius(8), Height = 36, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = prevHost };
             strip.Child = prevPill;
             sp.Children.Add(strip);
 
-            // Compact preset pills (no window reopen!)
             string[] ids = { "transparent", "subtle", "dark", "light", "custom" };
-            string[] names = {
-                Loc.T("Прозр.", "Clear"),
-                Loc.T("Стекло", "Glass"),
-                Loc.T("Тёмн.", "Dark"),
-                Loc.T("Светл.", "Light"),
-                Loc.T("Свой", "Custom")
-            };
-            Border presetWrap = new Border
-            {
-                CornerRadius = new CornerRadius(9),
-                Background = Theme.FreezeBrush(pal.CardAltBg),
-                BorderBrush = Theme.FreezeBrush(pal.CardBorder),
-                BorderThickness = new Thickness(1),
-                Padding = new Thickness(2), Margin = new Thickness(0, 0, 0, 12)
-            };
+            string[] names = { Loc.T("Прозр.", "Clear"), Loc.T("Стекло", "Glass"), Loc.T("Тёмн.", "Dark"), Loc.T("Светл.", "Light"), Loc.T("Свой", "Custom") };
+            Border presetWrap = new Border { CornerRadius = new CornerRadius(8), Background = Theme.FreezeBrush(Color.FromRgb(0x13, 0x15, 0x1B)), BorderBrush = Theme.FreezeBrush(pal.CardBorder), BorderThickness = new Thickness(1), Padding = new Thickness(2), Margin = new Thickness(0, 0, 0, 12) };
             UniformGrid presetGrid = new UniformGrid { Columns = 5 };
             Border[] presetBtns = new Border[ids.Length];
             presetWrap.Child = presetGrid;
             sp.Children.Add(presetWrap);
 
-            // Color label + HEX pill
             Grid colHdr = new Grid { Margin = new Thickness(0, 0, 0, 7) };
-            colHdr.Children.Add(new TextBlock
-            {
-                Text = Loc.T("ЦВЕТ", "COLOR"),
-                FontFamily = Theme.UiFont, FontSize = 9.5, FontWeight = FontWeights.SemiBold,
-                Foreground = Theme.FreezeBrush(pal.MutedText), VerticalAlignment = VerticalAlignment.Center
-            });
-            Border hexBadge = new Border
-            {
-                CornerRadius = new CornerRadius(99),
-                Background = Theme.FreezeBrush(pal.CardBg),
-                BorderBrush = Theme.FreezeBrush(pal.CardBorder),
-                BorderThickness = new Thickness(1),
-                Padding = new Thickness(7, 2, 9, 2),
-                HorizontalAlignment = HorizontalAlignment.Right
-            };
+            colHdr.Children.Add(new TextBlock { Text = Loc.T("ЦВЕТ", "COLOR"), FontFamily = Theme.UiFont, FontSize = 9.5, FontWeight = FontWeights.SemiBold, Foreground = Theme.FreezeBrush(pal.MutedText), VerticalAlignment = VerticalAlignment.Center });
+            Border hexBadge = new Border { CornerRadius = new CornerRadius(99), Background = Theme.FreezeBrush(pal.CardBg), BorderBrush = Theme.FreezeBrush(pal.CardBorder), BorderThickness = new Thickness(1), Padding = new Thickness(7, 2, 9, 2), HorizontalAlignment = HorizontalAlignment.Right };
             StackPanel hexSp = new StackPanel { Orientation = Orientation.Horizontal };
             Border hexDot = new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(3), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
             TextBlock hexTxt = new TextBlock { Text = curColor, FontFamily = Theme.MonoFont, FontSize = 10.2, Foreground = Theme.FreezeBrush(pal.ValueText), VerticalAlignment = VerticalAlignment.Center };
-            hexSp.Children.Add(hexDot);
-            hexSp.Children.Add(hexTxt);
-            hexBadge.Child = hexSp;
-            colHdr.Children.Add(hexBadge);
+            hexSp.Children.Add(hexDot); hexSp.Children.Add(hexTxt); hexBadge.Child = hexSp; colHdr.Children.Add(hexBadge);
             sp.Children.Add(colHdr);
 
-            // 8 rounded swatches
             string[] swatches = { "#0E1015", "#1F222C", "#334155", "#1D4ED8", "#0D9488", "#7C3AED", "#BE123C", "#F1F5F9" };
             UniformGrid swGrid = new UniformGrid { Columns = 8, Margin = new Thickness(0, 0, 0, 14) };
             Border[] swRings = new Border[swatches.Length];
             for (int i = 0; i < swatches.Length; i++)
             {
-                string hex = swatches[i];
-                Color sc; AppConfig.TryParseHexRgb(hex, out sc);
-                Border innerSw = new Border
-                {
-                    Width = 28, Height = 28, CornerRadius = new CornerRadius(7),
-                    Background = Theme.FreezeBrush(sc),
-                    BorderBrush = Theme.FreezeBrush(Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF)),
-                    BorderThickness = new Thickness(1)
-                };
-                Border ring = new Border
-                {
-                    Padding = new Thickness(2), CornerRadius = new CornerRadius(9),
-                    BorderThickness = new Thickness(2), BorderBrush = Brushes.Transparent,
-                    HorizontalAlignment = HorizontalAlignment.Center, Cursor = Cursors.Hand,
-                    Child = innerSw
-                };
-                swRings[i] = ring;
-                swGrid.Children.Add(ring);
+                Color sc; AppConfig.TryParseHexRgb(swatches[i], out sc);
+                Border innerSw = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(7), Background = Theme.FreezeBrush(sc), BorderBrush = Theme.FreezeBrush(Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(1) };
+                Border ring = new Border { Padding = new Thickness(2), CornerRadius = new CornerRadius(9), BorderThickness = new Thickness(2), BorderBrush = Brushes.Transparent, HorizontalAlignment = HorizontalAlignment.Center, Cursor = Cursors.Hand, Child = innerSw };
+                swRings[i] = ring; swGrid.Children.Add(ring);
             }
             sp.Children.Add(swGrid);
 
-            // Custom sleek opacity slider (zero default white WPF look!)
             Grid opHdr = new Grid { Margin = new Thickness(0, 0, 0, 6) };
-            opHdr.Children.Add(new TextBlock
-            {
-                Text = Loc.T("Непрозрачность", "Opacity"),
-                FontFamily = Theme.UiFont, FontSize = 11, Foreground = Theme.FreezeBrush(pal.MutedText)
-            });
-            TextBlock opVal = new TextBlock
-            {
-                Text = curOpacity + "%",
-                FontFamily = Theme.UiFont, FontSize = 11, FontWeight = FontWeights.SemiBold,
-                Foreground = Theme.FreezeBrush(pal.ValueText), HorizontalAlignment = HorizontalAlignment.Right
-            };
-            opHdr.Children.Add(opVal);
-            sp.Children.Add(opHdr);
+            opHdr.Children.Add(new TextBlock { Text = Loc.T("Непрозрачность", "Opacity"), FontFamily = Theme.UiFont, FontSize = 11, Foreground = Theme.FreezeBrush(pal.MutedText) });
+            TextBlock opVal = new TextBlock { Text = curOpacity + "%", FontFamily = Theme.UiFont, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Theme.FreezeBrush(pal.ValueText), HorizontalAlignment = HorizontalAlignment.Right };
+            opHdr.Children.Add(opVal); sp.Children.Add(opHdr);
 
-            Border slTrack = new Border
-            {
-                Height = 20, Background = Brushes.Transparent, Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 0, 12)
-            };
+            Border slTrack = new Border { Height = 20, Background = Brushes.Transparent, Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 0, 12) };
             Grid slGrid = new Grid();
-            Border slBgBar = new Border
-            {
-                Height = 4, CornerRadius = new CornerRadius(2),
-                Background = Theme.FreezeBrush(pal.BarTrack), VerticalAlignment = VerticalAlignment.Center
-            };
-            Border slFillBar = new Border
-            {
-                Height = 4, CornerRadius = new CornerRadius(2),
-                Background = Theme.FreezeBrush(pal.Accent), HorizontalAlignment = HorizontalAlignment.Left,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            Ellipse slThumb = new Ellipse
-            {
-                Width = 14, Height = 14, Fill = Brushes.White,
-                Stroke = Theme.FreezeBrush(pal.Accent), StrokeThickness = 2,
-                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center
-            };
-            slGrid.Children.Add(slBgBar);
-            slGrid.Children.Add(slFillBar);
-            slGrid.Children.Add(slThumb);
-            slTrack.Child = slGrid;
+            Border slBgBar = new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = Theme.FreezeBrush(pal.BarTrack), VerticalAlignment = VerticalAlignment.Center };
+            Border slFillBar = new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = Theme.FreezeBrush(pal.Accent), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+            Ellipse slThumb = new Ellipse { Width = 14, Height = 14, Fill = Brushes.White, Stroke = Theme.FreezeBrush(pal.Accent), StrokeThickness = 2, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+            slGrid.Children.Add(slBgBar); slGrid.Children.Add(slFillBar); slGrid.Children.Add(slThumb); slTrack.Child = slGrid;
             sp.Children.Add(slTrack);
 
-            // Sleek toggle switch: Thin border
             Grid bdRow = new Grid { Margin = new Thickness(0, 0, 0, 15), Cursor = Cursors.Hand, Background = Brushes.Transparent };
-            bdRow.Children.Add(new TextBlock
-            {
-                Text = Loc.T("Тонкая рамка", "Thin border"),
-                FontFamily = Theme.UiFont, FontSize = 11.4, Foreground = Theme.FreezeBrush(pal.ValueText),
-                VerticalAlignment = VerticalAlignment.Center
-            });
-            Border swTrack = new Border
-            {
-                Width = 38, Height = 20, CornerRadius = new CornerRadius(10),
-                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
-                Padding = new Thickness(2)
-            };
+            bdRow.Children.Add(new TextBlock { Text = Loc.T("Тонкая рамка", "Thin border"), FontFamily = Theme.UiFont, FontSize = 11.4, Foreground = Theme.FreezeBrush(pal.ValueText), VerticalAlignment = VerticalAlignment.Center });
+            Border swTrack = new Border { Width = 38, Height = 20, CornerRadius = new CornerRadius(10), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(2) };
             Ellipse swKnob = new Ellipse { Width = 16, Height = 16, Fill = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
-            swTrack.Child = swKnob;
-            bdRow.Children.Add(swTrack);
+            swTrack.Child = swKnob; bdRow.Children.Add(swTrack);
             sp.Children.Add(bdRow);
 
-            // Helper: update all visuals in-place (instant, zero disk I/O, zero reopen!)
             Action refreshVisuals = delegate
             {
-                cfg.PillStyle = curStyle;
-                cfg.PillCustomColor = curColor;
-                cfg.PillCustomOpacity = curOpacity;
-                cfg.PillShowBorder = curBorder;
-
+                cfg.PillStyle = curStyle; cfg.PillCustomColor = curColor; cfg.PillCustomOpacity = curOpacity; cfg.PillShowBorder = curBorder;
                 for (int i = 0; i < ids.Length; i++)
                 {
                     bool act = ids[i] == curStyle;
-                    presetBtns[i].Background = Theme.FreezeBrush(act ? pal.ButtonActiveBg : Colors.Transparent);
+                    presetBtns[i].Background = Theme.FreezeBrush(act ? Color.FromRgb(0x28, 0x2C, 0x36) : Colors.Transparent);
                     TextBlock tb = presetBtns[i].Child as TextBlock;
-                    if (tb != null)
-                    {
-                        tb.Foreground = Theme.FreezeBrush(act ? pal.ValueText : pal.MutedText);
-                        tb.FontWeight = act ? FontWeights.SemiBold : FontWeights.Normal;
-                    }
+                    if (tb != null) { tb.Foreground = Theme.FreezeBrush(act ? pal.ValueText : pal.MutedText); tb.FontWeight = act ? FontWeights.SemiBold : FontWeights.Normal; }
                 }
-
                 Color hexC; AppConfig.TryParseHexRgb(curColor, out hexC);
-                hexDot.Background = Theme.FreezeBrush(hexC);
-                hexTxt.Text = curColor.ToUpperInvariant();
+                hexDot.Background = Theme.FreezeBrush(hexC); hexTxt.Text = curColor.ToUpperInvariant();
                 for (int i = 0; i < swatches.Length; i++)
-                {
-                    bool eq = string.Equals(swatches[i], curColor, StringComparison.OrdinalIgnoreCase) && curStyle == "custom";
-                    swRings[i].BorderBrush = Theme.FreezeBrush(eq ? pal.Accent : Colors.Transparent);
-                }
+                    swRings[i].BorderBrush = Theme.FreezeBrush((string.Equals(swatches[i], curColor, StringComparison.OrdinalIgnoreCase) && curStyle == "custom") ? pal.Accent : Colors.Transparent);
 
                 opVal.Text = curOpacity + "%";
                 double totalW = slGrid.ActualWidth > 20 ? slGrid.ActualWidth : 344;
                 double frac = Math.Max(0, Math.Min(1.0, curOpacity / 100.0));
                 slFillBar.Width = totalW * frac;
                 slThumb.Margin = new Thickness(Math.Max(0, Math.Min(totalW - 14, totalW * frac - 7)), 0, 0, 0);
-
                 swTrack.Background = Theme.FreezeBrush(curBorder ? pal.Accent : pal.BarTrack);
                 swKnob.HorizontalAlignment = curBorder ? HorizontalAlignment.Right : HorizontalAlignment.Left;
 
-                // Update live pill preview
-                Color pbg = Colors.Transparent;
-                Color pbd = Colors.Transparent;
-                if (curStyle == "subtle")
-                {
-                    pbg = isLight ? Color.FromArgb(0x88, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF);
-                    pbd = isLight ? Color.FromArgb(0x20, 0x00, 0x00, 0x00) : Color.FromArgb(0x1E, 0xFF, 0xFF, 0xFF);
-                }
-                else if (curStyle == "dark")
-                {
-                    pbg = Color.FromArgb(0xD8, 0x16, 0x18, 0x20);
-                    pbd = Color.FromArgb(0x2A, 0xFF, 0xFF, 0xFF);
-                }
-                else if (curStyle == "light")
-                {
-                    pbg = Color.FromArgb(0xE8, 0xF8, 0xFA, 0xFC);
-                    pbd = Color.FromArgb(0x2A, 0x00, 0x00, 0x00);
-                }
-                else if (curStyle == "custom")
-                {
-                    byte a = (byte)Math.Max(0, Math.Min(255, (curOpacity * 255) / 100));
-                    pbg = Color.FromArgb(a, hexC.R, hexC.G, hexC.B);
-                    pbd = Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF);
-                }
+                Color pbg = Colors.Transparent, pbd = Colors.Transparent;
+                if (curStyle == "subtle") { pbg = isLight ? Color.FromArgb(0x88, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF); pbd = isLight ? Color.FromArgb(0x20, 0x00, 0x00, 0x00) : Color.FromArgb(0x1E, 0xFF, 0xFF, 0xFF); }
+                else if (curStyle == "dark") { pbg = Color.FromArgb(0xD8, 0x16, 0x18, 0x20); pbd = Color.FromArgb(0x2A, 0xFF, 0xFF, 0xFF); }
+                else if (curStyle == "light") { pbg = Color.FromArgb(0xE8, 0xF8, 0xFA, 0xFC); pbd = Color.FromArgb(0x2A, 0x00, 0x00, 0x00); }
+                else if (curStyle == "custom") { byte a = (byte)Math.Max(0, Math.Min(255, (curOpacity * 255) / 100)); pbg = Color.FromArgb(a, hexC.R, hexC.G, hexC.B); pbd = Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF); }
                 bool sb = curBorder && curStyle != "transparent";
                 prevPill.Background = Theme.FreezeBrush(pbg);
                 prevPill.BorderBrush = Theme.FreezeBrush(sb ? pbd : Colors.Transparent);
                 prevPill.BorderThickness = new Thickness(sb ? 1 : 0);
                 WidgetWindow.PopulateContent(prevHost, snap ?? new CodexSnapshot(), cfg, pal);
-
                 if (onLivePreview != null) onLivePreview();
             };
 
             for (int i = 0; i < ids.Length; i++)
             {
                 string id = ids[i];
-                Border pb = new Border
-                {
-                    CornerRadius = new CornerRadius(7), Padding = new Thickness(4, 5, 4, 5),
-                    Background = Brushes.Transparent, Cursor = Cursors.Hand,
-                    Child = new TextBlock { Text = names[i], FontFamily = Theme.UiFont, FontSize = 10.2, HorizontalAlignment = HorizontalAlignment.Center }
-                };
+                Border pb = new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(4, 5, 4, 5), Background = Brushes.Transparent, Cursor = Cursors.Hand, Child = new TextBlock { Text = names[i], FontFamily = Theme.UiFont, FontSize = 10.2, HorizontalAlignment = HorizontalAlignment.Center } };
                 pb.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; };
-                pb.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
-                {
-                    e.Handled = true;
-                    curStyle = id;
-                    if (id == "custom" && curOpacity < 10) curOpacity = 70;
-                    refreshVisuals();
-                };
-                presetBtns[i] = pb;
-                presetGrid.Children.Add(pb);
+                pb.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; curStyle = id; if (id == "custom" && curOpacity < 10) curOpacity = 70; refreshVisuals(); };
+                presetBtns[i] = pb; presetGrid.Children.Add(pb);
             }
-
             for (int i = 0; i < swatches.Length; i++)
             {
                 string hex = swatches[i];
                 swRings[i].MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; };
-                swRings[i].MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
-                {
-                    e.Handled = true;
-                    curColor = hex;
-                    curStyle = "custom";
-                    if (curOpacity < 10) curOpacity = 70;
-                    refreshVisuals();
-                };
+                swRings[i].MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; curColor = hex; curStyle = "custom"; if (curOpacity < 10) curOpacity = 70; refreshVisuals(); };
             }
 
-            bool draggingSlider = false;
-            Action<MouseEventArgs> updateFromMouse = delegate(MouseEventArgs e)
+            bool dragging = false;
+            Action<MouseEventArgs> moveSl = delegate(MouseEventArgs e)
             {
                 double w = slGrid.ActualWidth > 20 ? slGrid.ActualWidth : 344;
-                double px = e.GetPosition(slGrid).X;
-                int pct = (int)Math.Round(Math.Max(0, Math.Min(1.0, px / w)) * 100);
-                if (pct != curOpacity || curStyle != "custom")
-                {
-                    curOpacity = pct;
-                    curStyle = "custom";
-                    refreshVisuals();
-                }
+                int pct = (int)Math.Round(Math.Max(0, Math.Min(1.0, e.GetPosition(slGrid).X / w)) * 100);
+                if (pct != curOpacity || curStyle != "custom") { curOpacity = pct; curStyle = "custom"; refreshVisuals(); }
             };
-            slTrack.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
-            {
-                e.Handled = true; draggingSlider = true; slTrack.CaptureMouse(); updateFromMouse(e);
-            };
-            slTrack.MouseMove += delegate(object s, MouseEventArgs e)
-            {
-                if (draggingSlider) updateFromMouse(e);
-            };
-            slTrack.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
-            {
-                if (draggingSlider) { draggingSlider = false; slTrack.ReleaseMouseCapture(); updateFromMouse(e); }
-            };
-
+            slTrack.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; dragging = true; slTrack.CaptureMouse(); moveSl(e); };
+            slTrack.MouseMove += delegate(object s, MouseEventArgs e) { if (dragging) moveSl(e); };
+            slTrack.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { if (dragging) { dragging = false; slTrack.ReleaseMouseCapture(); moveSl(e); } };
             bdRow.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; };
-            bdRow.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
-            {
-                e.Handled = true;
-                curBorder = !curBorder;
-                refreshVisuals();
-            };
+            bdRow.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; curBorder = !curBorder; refreshVisuals(); };
 
-            // Bottom Cancel / Save buttons
             UniformGrid btnRow = new UniformGrid { Columns = 2 };
             Border cancelBtn = MakeWalletBtn(Loc.T("Отмена", "Cancel"), pal, false, new Thickness(0, 7, 0, 7), delegate { dlg.Tag = "cancel"; dlg.Close(); });
-            ((TextBlock)cancelBtn.Child).HorizontalAlignment = HorizontalAlignment.Center;
-            cancelBtn.Margin = new Thickness(0, 0, 6, 0);
+            ((TextBlock)cancelBtn.Child).HorizontalAlignment = HorizontalAlignment.Center; cancelBtn.Margin = new Thickness(0, 0, 6, 0);
             Border saveBtn = MakeWalletBtn(Loc.T("Сохранить", "Save"), pal, true, new Thickness(0, 7, 0, 7), delegate { dlg.Tag = "save"; dlg.Close(); });
-            ((TextBlock)saveBtn.Child).HorizontalAlignment = HorizontalAlignment.Center;
-            saveBtn.Margin = new Thickness(6, 0, 0, 0);
-            btnRow.Children.Add(cancelBtn);
-            btnRow.Children.Add(saveBtn);
-            sp.Children.Add(btnRow);
+            ((TextBlock)saveBtn.Child).HorizontalAlignment = HorizontalAlignment.Center; saveBtn.Margin = new Thickness(6, 0, 0, 0);
+            btnRow.Children.Add(cancelBtn); btnRow.Children.Add(saveBtn); sp.Children.Add(btnRow);
 
-            outer.Child = sp;
-            dlg.Content = outer;
+            outer.Child = sp; dlg.Content = outer;
             dlg.Loaded += delegate { refreshVisuals(); };
             dlg.KeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Escape) { dlg.Tag = "cancel"; dlg.Close(); } };
-            dlg.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
-            {
-                if (e.ButtonState == MouseButtonState.Pressed && !draggingSlider) { try { dlg.DragMove(); } catch { } }
-            };
+            dlg.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) { if (e.ButtonState == MouseButtonState.Pressed && !dragging) { try { dlg.DragMove(); } catch { } } };
             dlg.ShowDialog();
 
-            if (Convert.ToString(dlg.Tag) == "save")
-            {
-                cfg.Save();
-            }
-            else
-            {
-                cfg.PillStyle = origStyle;
-                cfg.PillCustomColor = origColor;
-                cfg.PillCustomOpacity = origOpacity;
-                cfg.PillShowBorder = origBorder;
-                if (onLivePreview != null) onLivePreview();
-            }
+            if (Convert.ToString(dlg.Tag) == "save") cfg.Save();
+            else { cfg.PillStyle = origStyle; cfg.PillCustomColor = origColor; cfg.PillCustomOpacity = origOpacity; cfg.PillShowBorder = origBorder; if (onLivePreview != null) onLivePreview(); }
         }
     }
 }

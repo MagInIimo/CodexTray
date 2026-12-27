@@ -50,47 +50,47 @@ namespace CodexTray
                 p.ValueText = Color.FromRgb(0x11, 0x18, 0x27);
                 p.MutedText = Color.FromRgb(0x6B, 0x72, 0x80);
                 p.Divider = Color.FromArgb(0x20, 0x00, 0x00, 0x00);
-                p.PopupBg = Color.FromArgb(0xF8, 0xF5, 0xF6, 0xFB);
-                p.PopupBorder = Color.FromArgb(0x2E, 0x00, 0x00, 0x00);
-                p.CardBg = Color.FromArgb(0xEE, 0xFF, 0xFF, 0xFF);
-                p.CardAltBg = Color.FromRgb(0xF1, 0xF3, 0xF9);
-                p.CardSelectedBg = Color.FromRgb(0xED, 0xE9, 0xFE);
-                p.CardBorder = Color.FromArgb(0x18, 0x00, 0x00, 0x00);
-                p.BarTrack = Color.FromArgb(0x1C, 0x00, 0x00, 0x00);
+                p.PopupBg = Color.FromArgb(0xF6, 0xF5, 0xF7, 0xFA);
+                p.PopupBorder = Color.FromArgb(0x30, 0x00, 0x00, 0x00);
+                p.CardBg = Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF);
+                p.CardAltBg = Color.FromRgb(0xF1, 0xF3, 0xF7);
+                p.CardSelectedBg = Color.FromArgb(0x1C, 0x02, 0x84, 0xC7);
+                p.CardBorder = Color.FromArgb(0x1A, 0x00, 0x00, 0x00);
+                p.BarTrack = Color.FromArgb(0x1E, 0x00, 0x00, 0x00);
                 p.ChartGrid = Color.FromArgb(0x16, 0x00, 0x00, 0x00);
-                p.ButtonBg = Color.FromArgb(0x12, 0x00, 0x00, 0x00);
-                p.ButtonHoverBg = Color.FromArgb(0x20, 0x00, 0x00, 0x00);
-                p.ButtonActiveBg = Color.FromArgb(0x26, 0x7C, 0x3A, 0xED);
-                p.Accent = Color.FromRgb(0x7C, 0x3A, 0xED);
-                p.AccentSoft = Color.FromArgb(0x24, 0x7C, 0x3A, 0xED);
-                p.InputBg = Color.FromRgb(0xF3, 0xF4, 0xF8);
+                p.ButtonBg = Color.FromArgb(0x14, 0x00, 0x00, 0x00);
+                p.ButtonHoverBg = Color.FromArgb(0x22, 0x00, 0x00, 0x00);
+                p.ButtonActiveBg = Color.FromArgb(0x28, 0x02, 0x84, 0xC7);
+                p.Accent = Color.FromRgb(0x02, 0x84, 0xC7);
+                p.AccentSoft = Color.FromArgb(0x20, 0x02, 0x84, 0xC7);
+                p.InputBg = Color.FromRgb(0xEE, 0xF1, 0xF6);
             }
             else
             {
-                p.PillBg = Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF);
-                p.PillHoverBg = Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF);
-                p.PillActiveBg = Color.FromArgb(0x34, 0xFF, 0xFF, 0xFF);
-                p.PillBorder = Color.FromArgb(0x20, 0xFF, 0xFF, 0xFF);
-                p.PillHoverBorder = Color.FromArgb(0x36, 0xFF, 0xFF, 0xFF);
+                p.PillBg = Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF);
+                p.PillHoverBg = Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF);
+                p.PillActiveBg = Color.FromArgb(0x2C, 0xFF, 0xFF, 0xFF);
+                p.PillBorder = Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF);
+                p.PillHoverBorder = Color.FromArgb(0x34, 0xFF, 0xFF, 0xFF);
                 p.PillCriticalBorder = Color.FromArgb(0xB8, 0xEF, 0x44, 0x44);
-                p.LabelText = Color.FromRgb(0x9C, 0xA3, 0xB4);
-                p.ValueText = Color.FromRgb(0xF5, 0xF6, 0xFA);
-                p.MutedText = Color.FromRgb(0x88, 0x90, 0xA4);
-                p.Divider = Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF);
-                p.PopupBg = Color.FromArgb(0xF6, 0x16, 0x18, 0x1F);
-                p.PopupBorder = Color.FromArgb(0x32, 0xFF, 0xFF, 0xFF);
-                p.CardBg = Color.FromRgb(0x1F, 0x22, 0x2C);
-                p.CardAltBg = Color.FromRgb(0x27, 0x2B, 0x37);
-                p.CardSelectedBg = Color.FromRgb(0x29, 0x23, 0x42);
-                p.CardBorder = Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF);
+                p.LabelText = Color.FromRgb(0x9C, 0xA3, 0xAF);
+                p.ValueText = Color.FromRgb(0xF3, 0xF4, 0xF6);
+                p.MutedText = Color.FromRgb(0x8B, 0x92, 0xA0);
+                p.Divider = Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF);
+                p.PopupBg = Color.FromArgb(0xF4, 0x1A, 0x1C, 0x22);
+                p.PopupBorder = Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF);
+                p.CardBg = Color.FromRgb(0x23, 0x26, 0x2E);
+                p.CardAltBg = Color.FromRgb(0x1B, 0x1E, 0x25);
+                p.CardSelectedBg = Color.FromArgb(0x24, 0x38, 0xBD, 0xF8);
+                p.CardBorder = Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF);
                 p.BarTrack = Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF);
-                p.ChartGrid = Color.FromArgb(0x16, 0xFF, 0xFF, 0xFF);
+                p.ChartGrid = Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF);
                 p.ButtonBg = Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF);
-                p.ButtonHoverBg = Color.FromArgb(0x2A, 0xFF, 0xFF, 0xFF);
-                p.ButtonActiveBg = Color.FromArgb(0x46, 0x8B, 0x5C, 0xF6);
-                p.Accent = Color.FromRgb(0x8B, 0x5C, 0xF6);
-                p.AccentSoft = Color.FromArgb(0x30, 0x8B, 0x5C, 0xF6);
-                p.InputBg = Color.FromRgb(0x16, 0x18, 0x21);
+                p.ButtonHoverBg = Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF);
+                p.ButtonActiveBg = Color.FromArgb(0x44, 0x38, 0xBD, 0xF8);
+                p.Accent = Color.FromRgb(0x38, 0xBD, 0xF8);
+                p.AccentSoft = Color.FromArgb(0x28, 0x38, 0xBD, 0xF8);
+                p.InputBg = Color.FromRgb(0x18, 0x1A, 0x20);
             }
             return p;
         }
@@ -139,9 +139,9 @@ namespace CodexTray
             LinearGradientBrush grad = new LinearGradientBrush(
                 accentColor,
                 Color.FromRgb(
-                    (byte)Math.Min(255, accentColor.R + 40),
-                    (byte)Math.Max(0, accentColor.G - 10),
-                    (byte)Math.Min(255, accentColor.B + 25)),
+                    (byte)Math.Max(0, accentColor.R - 14),
+                    (byte)Math.Min(255, accentColor.G + 12),
+                    (byte)Math.Min(255, accentColor.B + 8)),
                 new Point(0, 0),
                 new Point(1, 1));
             grad.Freeze();

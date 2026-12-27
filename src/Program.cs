@@ -109,7 +109,7 @@ namespace CodexTray
             popRu.SetUpdateAvailable("v1.1.0", UpdateChecker.LatestReleasePageUrl);
             popRu.UpdateSnapshot(snap);
             popRu.SetLogLine("Отслеживаю 1 чат · сброс в 10:23:26");
-            SaveElementPng((FrameworkElement)popRu.Content, 420, 0, Path.Combine(outDir, "popup_dark.png"));
+            SaveElementPng((FrameworkElement)popRu.Content, 368, 0, Path.Combine(outDir, "popup_dark.png"));
 
             // EN Popup
             Loc.SetLanguage("en");
@@ -118,7 +118,7 @@ namespace CodexTray
             popEn.SetUpdateAvailable("v1.1.0", UpdateChecker.LatestReleasePageUrl);
             popEn.UpdateSnapshot(snap);
             popEn.SetLogLine("Monitoring 1 chat · reset at 10:23:26");
-            SaveElementPng((FrameworkElement)popEn.Content, 420, 0, Path.Combine(outDir, "popup_en.png"));
+            SaveElementPng((FrameworkElement)popEn.Content, 368, 0, Path.Combine(outDir, "popup_en.png"));
 
             // Support dialog RU & EN
             Loc.SetLanguage("ru");
@@ -291,9 +291,10 @@ namespace CodexTray
                 _lastSnapshot = _monitor.Poll(_config, false);
             }
             _widget.UpdateSnapshot(_lastSnapshot);
-
             _widget.Show();
             PositionWidget(true);
+            // Release one-time startup parsing buffers back to OS (keeps working set ~40-50 MB like TempTray)
+            try { GC.Collect(2, GCCollectionMode.Optimized, true); Interop.TrimWorkingSet(); } catch { }
 
             _fgHookProc = OnWinEvent;
             _fgHook = Interop.SetWinEventHook(
