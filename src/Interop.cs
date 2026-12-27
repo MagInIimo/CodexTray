@@ -31,6 +31,7 @@ namespace CodexTray
         public const uint EVENT_SYSTEM_MINIMIZEEND = 0x0017;
         public const uint WINEVENT_OUTOFCONTEXT = 0x0000;
         public const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
+        private const int DWMWA_TRANSITIONS_FORCEDISABLED = 3;
         private const int DWMWA_CLOAKED = 14;
         private const uint GA_ROOT = 2;
         private const int MONITOR_DEFAULTTOPRIMARY = 1;
@@ -146,28 +147,29 @@ namespace CodexTray
 
         public static int FindTempTrayLeftIfOverlapping(RECT taskbarRect, int rightEdge)
         {
-            // If TempTray is docked near the system tray, place CodexTray cleanly to its left!
-            // Keep its last Left while the TempTray window still exists (e.g. hidden for fullscreen) so CodexTray never jumps sideways.
+            // Place CodexTray cleanly to the left of TempTray — inspect TempTray's pill HWND even when hidden
+            // during fullscreen transitions so CodexTray never appears inside TempTray's slot and jumps sideways!
             int bestLeft = rightEdge;
-            bool foundVisible = false;
+            bool foundAny = false;
             try
             {
                 EnumWindows(delegate(IntPtr h, IntPtr lp)
                 {
-                    if (!IsWindowVisible(h)) return true;
                     StringBuilder sb = new StringBuilder(64);
                     GetWindowText(h, sb, sb.Capacity);
                     if (sb.ToString() == "TempTray")
                     {
                         RECT r;
-                        if (GetWindowRect(h, out r) && r.Top >= taskbarRect.Top - 10 && r.Bottom <= taskbarRect.Bottom + 10)
+                        if (GetWindowRect(h, out r) &&
+                            r.Width > 20 && r.Height > 16 && r.Height <= 60 &&
+                            r.Top >= taskbarRect.Top - 10 && r.Bottom <= taskbarRect.Bottom + 10)
                         {
                             if (r.Left > taskbarRect.Left + 200 && r.Left < bestLeft)
                             {
                                 bestLeft = r.Left;
                                 _cachedTempTrayHwnd = h;
                                 _cachedTempTrayLeft = r.Left;
-                                foundVisible = true;
+                                foundAny = true;
                             }
                         }
                     }
@@ -176,7 +178,7 @@ namespace CodexTray
             }
             catch { }
 
-            if (!foundVisible && _cachedTempTrayHwnd != IntPtr.Zero)
+            if (!foundAny && _cachedTempTrayHwnd != IntPtr.Zero)
             {
                 if (IsWindow(_cachedTempTrayHwnd) && _cachedTempTrayLeft > taskbarRect.Left + 200 && _cachedTempTrayLeft < rightEdge)
                     return _cachedTempTrayLeft;
@@ -293,6 +295,9 @@ namespace CodexTray
         [DllImport("dwmapi.dll")]
         private static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
 
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
+
         [DllImport("shell32.dll")]
         private static extern int SHQueryUserNotificationState(out QUERY_USER_NOTIFICATION_STATE pquns);
 
@@ -333,6 +338,13 @@ namespace CodexTray
             int exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
             exStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
             SetWindowLong(hwnd, GWL_EXSTYLE, exStyle);
+            // Disable DWM show/hide/resize transition animations so the pill snaps crisply with zero wobble
+            try
+            {
+                int disable = 1;
+                DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, ref disable, sizeof(int));
+            }
+            catch { }
             SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
         }

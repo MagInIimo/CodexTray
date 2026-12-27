@@ -649,13 +649,28 @@ namespace CodexTray
             int x = rightAnchor - pxW - gap;
             int y = tbRect.Top + (tbRect.Height - pxH) / 2;
 
+            bool wasHidden = !_widgetVisible;
             bool moved = (x != _lastX || y != _lastY || pxW != _lastW || pxH != _lastH);
-            bool needTop = !_widgetVisible || force || !Interop.IsWindowAboveAnother(myHwnd, taskbarHwnd);
+            bool needTop = wasHidden || force || !Interop.IsWindowAboveAnother(myHwnd, taskbarHwnd);
             if (!moved && !needTop) return;
 
             _lastX = x; _lastY = y; _lastW = pxW; _lastH = pxH; _widgetVisible = true;
-            Interop.SetWindowPos(myHwnd, Interop.HWND_TOPMOST, x, y, pxW, pxH,
-                Interop.SWP_NOACTIVATE | Interop.SWP_SHOWWINDOW);
+            if (wasHidden)
+            {
+                // Move & size WHILE hidden first, then reveal in place so there is zero slide/resize flicker
+                if (moved)
+                {
+                    Interop.SetWindowPos(myHwnd, Interop.HWND_TOPMOST, x, y, pxW, pxH,
+                        Interop.SWP_NOACTIVATE);
+                }
+                Interop.SetWindowPos(myHwnd, Interop.HWND_TOPMOST, 0, 0, 0, 0,
+                    Interop.SWP_NOMOVE | Interop.SWP_NOSIZE | Interop.SWP_NOACTIVATE | Interop.SWP_SHOWWINDOW);
+            }
+            else
+            {
+                Interop.SetWindowPos(myHwnd, Interop.HWND_TOPMOST, x, y, pxW, pxH,
+                    Interop.SWP_NOACTIVATE | (moved ? 0u : (Interop.SWP_NOMOVE | Interop.SWP_NOSIZE)));
+            }
         }
 
         private void PositionPopup()
