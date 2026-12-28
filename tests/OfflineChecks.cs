@@ -35,6 +35,9 @@ namespace CodexTray
             Check(DaemonPackage.IsSafeArchiveEntry("bin/codex.exe")&&DaemonPackage.IsSafeArchiveEntry("codex-package.json"),"Official package entry names allowed");
             foreach(string path in new[]{"../bin/codex.exe","bin/../codex.exe","/bin/codex.exe","bin/C:bad","bin//bad","bin/bad.","elsewhere/file"})
                 Check(!DaemonPackage.IsSafeArchiveEntry(path),"Unsafe archive entry rejected: "+path);
+            var setupSnap=new CodexSnapshot{QuotaObservedEpoch=tick};
+            Check(!DispatchTiming.SetupQuotaNeedsRefresh(setupSnap,tick+15),"Fresh setup quota reused for nonbillable preparation");
+            Check(DispatchTiming.SetupQuotaNeedsRefresh(setupSnap,tick+16)&&DispatchTiming.SetupQuotaNeedsRefresh(setupSnap,tick-1)&&DispatchTiming.SetupQuotaNeedsRefresh(null,tick),"Stale, future or missing setup quota refreshed");
             var token=new CodexMonitor.DaemonReadyToken{Exe=@"C:\App\codex.exe",Home=@"E:\Codex",CheckedAt=tick};
             Check(CodexMonitor.IsDaemonReadyToken(token,token.Exe,token.Home,tick+2),"Fresh readiness token scoped to exact executable and home");
             Check(!CodexMonitor.IsDaemonReadyToken(token,token.Exe,@"C:\Other",tick+2)&&!CodexMonitor.IsDaemonReadyToken(token,token.Exe,token.Home,tick+21),"Daemon token cannot authorize another home or stale readiness");

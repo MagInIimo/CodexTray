@@ -1993,12 +1993,13 @@ namespace CodexTray
                 token.CheckedAt<=now && now-token.CheckedAt<=20;
         }
 
-        internal static DaemonReadyToken EnsureQueueReady(ThreadInfo ti,Func<ProcessStartInfo,Process> authorizeStart,Func<bool> authorizeProvision,Action<string> log)
+        internal static DaemonReadyToken EnsureQueueReady(ThreadInfo ti,Func<ProcessStartInfo,Process> authorizeStart,Func<bool> authorizeProvision,Action<string> log,DispatchTiming timing=null)
         {
             string exe=ResolveQueueExe(), home=ThreadHome(ti);
             Guid id;
             if (ti==null || !Guid.TryParse(ti.Id,out id) ||
                 string.IsNullOrEmpty(home) || !Directory.Exists(home)) return null;
+            if(timing!=null)timing.Mark(DispatchPhase.DaemonProbe);
             if (IsQueueAvailable(ti,exe)) return new DaemonReadyToken{Exe=exe,Home=home,CheckedAt=NowEpoch()};
             if (authorizeStart==null || authorizeProvision==null) return null;
             lock(DaemonStartLock)
@@ -2008,23 +2009,28 @@ namespace CodexTray
                 LastDaemonStart[home]=now;
             }
             if (log!=null) log(Loc.T("Запускаем локальную службу Codex…","Starting local Codex daemon…","Запускаємо локальну службу Codex…"));
-            if (!authorizeProvision()) return null;
-            DaemonReadyToken ready=TryStartDaemon(ti,exe,home,authorizeStart);
-            if (ready!=null) return ready;
-            if (!authorizeProvision()) return null;
+            // The start callback independently revalidates the current consent and exact draft.
+            if(timing!=null)timing.Mark(DispatchPhase.DaemonStart);
+            bool denied;
+            DaemonReadyToken ready=TryStartDaemon(ti,exe,home,authorizeStart,out denied);
+            if (ready!=null || denied) return ready;
+            // Discovery is read-only. Actual provisioning and starting have their own guards.
+            if(timing!=null)timing.Mark(DispatchPhase.DaemonLookup);
             string complete=DaemonPackage.FindExisting(home);
             if (!string.IsNullOrEmpty(complete))
             {
                 if (string.Equals(complete,exe,StringComparison.OrdinalIgnoreCase)) return null;
-                return TryStartDaemon(ti,complete,home,authorizeStart);
+                return TryStartDaemon(ti,complete,home,authorizeStart,out denied);
             }
             if (DaemonPackage.IsCompleteLayout(exe)) return null;
+            if(timing!=null)timing.Mark(DispatchPhase.PackageSetup);
             complete=DaemonPackage.Provision(home,authorizeProvision,log);
-            return TryStartDaemon(ti,complete,home,authorizeStart);
+            return TryStartDaemon(ti,complete,home,authorizeStart,out denied);
         }
 
-        private static DaemonReadyToken TryStartDaemon(ThreadInfo ti,string exe,string home,Func<ProcessStartInfo,Process> authorizeStart)
+        private static DaemonReadyToken TryStartDaemon(ThreadInfo ti,string exe,string home,Func<ProcessStartInfo,Process> authorizeStart,out bool denied)
         {
+            denied=false;
             if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) return null;
             try
             {
@@ -2034,7 +2040,7 @@ namespace CodexTray
                 psi.RedirectStandardOutput=true;psi.RedirectStandardError=true;
                 using(Process command=authorizeStart(psi))
                 {
-                    if (command==null) return null;
+                    if (command==null) {denied=true;return null;}
                     command.OutputDataReceived+=delegate{};
                     command.ErrorDataReceived+=delegate{};
                     command.BeginOutputReadLine();command.BeginErrorReadLine();

@@ -355,14 +355,23 @@ namespace CodexTray
                 child.Current.ClassName, Same(TreeWalker.ControlViewWalker.GetParent(child), edit));
         }
 
-        private static bool ProviderValueEquals(AutomationElement group, AutomationElement edit, string expected)
+        internal static Condition BlankValueCondition(bool structuralBlank)
         {
-            // Compare via the native provider's exact property condition rather
-            // than fetching, storing or logging ValuePattern.Current.Value.
-            var matches = group.FindAll(TreeScope.Descendants, new AndCondition(
-                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit),
-                new PropertyCondition(ValuePatternIdentifiers.ValueProperty, expected)));
-            foreach (AutomationElement match in matches) if (Same(match, edit)) return true;
+            // Search the exact same finite allowlist in one UIA provider call, rather than
+            // repeating a potentially expensive cross-process tree walk for each language.
+            // No localized placeholder may match unless the structure is independently blank.
+            var values=new List<Condition>{new PropertyCondition(ValuePatternIdentifiers.ValueProperty,"")};
+            if(structuralBlank)foreach(string label in EmptyLabels)
+                values.Add(new PropertyCondition(ValuePatternIdentifiers.ValueProperty,label));
+            Condition value=values.Count==1?values[0]:new OrCondition(values.ToArray());
+            return new AndCondition(new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Edit),value);
+        }
+
+        internal static bool ProviderValueMatchesBlank(AutomationElement group,AutomationElement edit,bool structuralBlank)
+        {
+            // Exact provider-side string equality; never retrieve/store/log a user's draft.
+            var matches=group.FindAll(TreeScope.Descendants,BlankValueCondition(structuralBlank));
+            foreach(AutomationElement match in matches)if(Same(match,edit))return true;
             return false;
         }
 
@@ -371,20 +380,9 @@ namespace CodexTray
             object pattern;
             supported = edit.TryGetCurrentPattern(ValuePattern.Pattern, out pattern);
             if (!supported || ((ValuePattern)pattern).Current.IsReadOnly) return false;
-            if (ProviderValueEquals(group, edit, "")) return true;
-            // A fixed placeholder may be reported as Value only on the exact
-            // empty ProseMirror structure; user-entered lookalike text is not blank.
-            if (structuralBlank)
-            {
-                foreach (string label in EmptyLabels)
-                    if (ProviderValueEquals(group, edit, label)) return true;
-                // Current empty ProseMirror may expose one newline/padding character
-                // rather than the empty string. Only the exact single trailing-break
-                // structure plus this tiny whitespace value is a blank proof. Never
-                // log, store, or submit the provider's raw value.
-                return IsVerifiedPaddingValue(((ValuePattern)pattern).Current.Value, structuralBlank);
-            }
-            return false;
+            if(ProviderValueMatchesBlank(group,edit,structuralBlank))return true;
+            // Keep the existing narrowly scoped one-character padding proof.
+            return structuralBlank&&IsVerifiedPaddingValue(((ValuePattern)pattern).Current.Value,structuralBlank);
         }
 
         internal static bool IsVerifiedPaddingValue(string value,bool structuralBlank)
@@ -771,7 +769,7 @@ namespace CodexTray
             return true;
         }
 
-        internal static DraftTarget Probe(ThreadInfo ti, Action<string> log, bool manual = false, IEnumerable<string> knownHomes = null)
+        internal static DraftTarget Probe(ThreadInfo ti, Action<string> log, bool manual = false, IEnumerable<string> knownHomes = null,DispatchTiming timing=null)
         {
             var target = new DraftTarget { State = DraftState.Unknown, FailureReason = Loc.T("Неверный или неподдерживаемый чат", "Invalid or unsupported chat", "Неправильний або непідтримуваний чат") };
             Guid id;
@@ -815,13 +813,17 @@ namespace CodexTray
                     target.FailureReason = Loc.T("Выбранный чат не открылся", "Selected chat did not open", "Вибраний чат не відкрився");
                     target.WindowTouched = true;
                     bool coldStart = target.Window == IntPtr.Zero;
+                    if(timing!=null)timing.Mark(DispatchPhase.NavigationRequested);
                     if (!CodexMonitor.OpenThreadDeepLink(target.ThreadId)) return target;
+                    bool sawWindow=false;
                     int stable = 0;
                     for (int i = 0; i < (coldStart ? 125 : 75); i++) // allow up to 25s for a cold app launch
                     {
                         Thread.Sleep(200);
-                        if (!ReadState(target, out routeMatches, out storedDraft, false)) { stable = 0; continue; }
                         IntPtr current = UniqueWindow();
+                        if(current==IntPtr.Zero&&target.Window==IntPtr.Zero){stable=0;continue;}
+                        if(current!=IntPtr.Zero&&!sawWindow){sawWindow=true;if(timing!=null)timing.Mark(DispatchPhase.WindowDetected);}
+                        if (!ReadState(target, out routeMatches, out storedDraft, false)) { stable = 0; continue; }
                         if (target.Window != IntPtr.Zero && current != target.Window) return target;
                         if (current != IntPtr.Zero) target.Window = current;
                         if (!routeMatches || target.Window == IntPtr.Zero || current != target.Window) { stable = 0; continue; }
@@ -834,11 +836,13 @@ namespace CodexTray
                 // Exact composer is verified twice below; no fixed wait on an already-open chat.
                 target.FailureReason = Loc.T("Маршрут выбранного чата не подтверждён", "Selected chat route is not verified", "Маршрут вибраного чату не підтверджено");
                 if (!ReadState(target, out routeMatches, out storedDraft, false) || !routeMatches) return target;
+                if(timing!=null)timing.Mark(DispatchPhase.RouteVerified);
                 // Fast path: exact selected composer already stable, do not move or maximize.
                 if (HasSingleAppWindow(target.Window))
                 {
                     AutomationElement firstButton, secondButton;
                     DraftState first=Composer(target,storedDraft,out firstButton);
+                    if(timing!=null)timing.Mark(DispatchPhase.ComposerFirst);
                     if (first!=DraftState.Unknown)
                     {
                         Thread.Sleep(125);
@@ -848,7 +852,7 @@ namespace CodexTray
                             if (first==second && (second==DraftState.Empty || Same(firstButton,secondButton)) &&
                                 ReadState(target,out routeMatches,out storedDraft,false) && routeMatches &&
                                 (second!=DraftState.Empty || !storedDraft) && HasSingleAppWindow(target.Window))
-                            { target.State=second; return target; }
+                            { target.State=second; if(timing!=null)timing.Mark(DispatchPhase.ComposerVerified); return target; }
                         }
                     }
                 }
@@ -877,6 +881,7 @@ namespace CodexTray
                     if (++layoutStable >= 3) break;
                 }
                 if (layoutStable < 3) return target;
+                if(timing!=null)timing.Mark(DispatchPhase.LayoutReady);
                 // The renderer can briefly swap the voice CTA and native Send
                 // while loading an edit or attachment. Poll only the same proven
                 // target for a short budget, and require two stable observations.
@@ -905,7 +910,7 @@ namespace CodexTray
                         previousState = state; previousButton = button;
                         if (stableComposer >= 2 && ReadState(target, out routeMatches, out storedDraft, false) && routeMatches &&
                             (state != DraftState.Empty || !storedDraft) && HasSingleAppWindow(target.Window))
-                        { target.State = state; return target; }
+                        { target.State = state; if(timing!=null)timing.Mark(DispatchPhase.ComposerVerified); return target; }
                     }
                     if (i < 9) Thread.Sleep(200);
                 }
@@ -928,7 +933,7 @@ namespace CodexTray
                 (expectedState != DraftState.Empty || !stored) && HasSingleAppWindow(target.Window);
         }
 
-        internal static QueueSubmission TryInvoke(DraftTarget target, Func<Action, bool> authorize, Action<string> log)
+        internal static QueueSubmission TryInvoke(DraftTarget target, Func<Action, bool> authorize, Action<string> log,DispatchTiming timing=null)
         {
             if (target == null || authorize == null || target.State != DraftState.Occupied || (target.RequiresRouteTransition && !target.RouteTransitionProven)) return QueueSubmission.NotSubmitted;
             bool attempted = false, returned = false;
@@ -945,6 +950,7 @@ namespace CodexTray
                         !ReadState(target, out route, out stored, false) || !route || !HasSingleAppWindow(target.Window) ||
                         !IsSend(button) || !button.Current.IsEnabled) return;
                     attempted = true;
+                    if(timing!=null)timing.Mark(DispatchPhase.NativeSend);
                     ((InvokePattern)pattern).Invoke();
                     returned = true;
                 });

@@ -1061,11 +1061,18 @@ namespace CodexTray
 
         private void DispatchOne(ThreadInfo ti, bool automatic)
         {
+            using(var timing=new DispatchTiming()) DispatchOne(ti,automatic,timing);
+        }
+
+        private void DispatchOne(ThreadInfo ti,bool automatic,DispatchTiming timing)
+        {
             // Poll after the previous target finished; credit availability and window state can change mid-batch.
             CodexSnapshot fresh = _monitor.Poll(_config, false);
+            timing.Mark(DispatchPhase.Poll);
             ThreadInfo candidate = fresh.Threads.Find(delegate(ThreadInfo t) { return t.Id == ti.Id; });
             if (candidate == null) return;
             if (!CodexMonitor.RefreshSpendPermission(fresh, candidate)) { SetLog(CreditPauseText()); return; }
+            timing.Mark(DispatchPhase.InitialQuota);
             bool eligible = false;
             _widget.Dispatcher.Invoke(new Action(delegate
             {
@@ -1086,8 +1093,11 @@ namespace CodexTray
                 eligible = true;
             }));
             if (!eligible) return;
-            using (DraftTarget draft = DraftTransport.Probe(candidate, SetLog, !automatic, fresh.KnownCodexHomes))
+            timing.Mark(DispatchPhase.Eligible);
+            SetLog(Loc.T("Проверяем выбранный чат…","Checking selected chat…","Перевіряємо вибраний чат…"));
+            using (DraftTarget draft = DraftTransport.Probe(candidate, SetLog, !automatic, fresh.KnownCodexHomes,timing))
             {
+                timing.Mark(DispatchPhase.DraftProbeDone);
                 if (draft.State == DraftState.Unknown)
                 {
                     SetLog(Loc.T("Пауза: ", "Paused: ", "Пауза: ") +
@@ -1095,21 +1105,33 @@ namespace CodexTray
                         " · " + Short(candidate.Title));
                     return;
                 }
-                DispatchVerifiedDraft(candidate, automatic, fresh, draft);
+                DispatchVerifiedDraft(candidate, automatic, fresh, draft,timing);
             }
         }
 
-        private void DispatchVerifiedDraft(ThreadInfo candidate, bool automatic, CodexSnapshot fresh, DraftTarget draft)
+        private void DispatchVerifiedDraft(ThreadInfo candidate, bool automatic, CodexSnapshot fresh, DraftTarget draft,DispatchTiming timing)
         {
             bool existing = draft.State == DraftState.Occupied;
             CodexMonitor.DaemonReadyToken ready=null;
             if (!existing)
             {
+                // Preparing a local dependency does not send anything. Do not reconnect to
+                // the quota API repeatedly within the same 15-second preparation window.
+                // A fresh quota request remains mandatory immediately before actual sending.
+                Func<bool> setupPreflight=delegate
+                {
+                    if(_shuttingDown)return false;
+                    if(DispatchTiming.SetupQuotaNeedsRefresh(fresh,CodexMonitor.NowEpoch()))
+                    {
+                        if(!CodexMonitor.RefreshSpendPermission(fresh,candidate))return false;
+                        timing.Mark(DispatchPhase.SetupQuota);
+                    }
+                    ThreadInfo latest=_monitor.RefreshSingleThread(candidate);
+                    return latest!=null&&!latest.InProgress&&SameAutoTurnSnapshot(candidate,latest);
+                };
                 Func<bool> mayProvision=delegate
                 {
-                    if (_shuttingDown || !CodexMonitor.RefreshSpendPermission(fresh,candidate)) return false;
-                    ThreadInfo latest=_monitor.RefreshSingleThread(candidate);
-                    if (latest==null || latest.InProgress || !SameAutoTurnSnapshot(candidate,latest)) return false;
+                    if(!setupPreflight())return false;
                     bool allowed=false;
                     _widget.Dispatcher.Invoke(new Action(delegate
                     {
@@ -1120,9 +1142,10 @@ namespace CodexTray
                     }));
                     return allowed;
                 };
+                SetLog(Loc.T("Проверяем локальную службу…","Checking local service…","Перевіряємо локальну службу…"));
                 ready=CodexMonitor.EnsureQueueReady(candidate,delegate(ProcessStartInfo psi)
                 {
-                    if (!mayProvision()) return null;
+                    if (!setupPreflight()) return null;
                     Process started=null;
                     _widget.Dispatcher.Invoke(new Action(delegate
                     {
@@ -1133,13 +1156,14 @@ namespace CodexTray
                         started=Process.Start(psi);
                     }));
                     return started;
-                },mayProvision,SetLog);
+                },mayProvision,SetLog,timing);
                 if (ready==null)
                 {
                     SetLog(Loc.T("Локальная служба Codex недоступна [Q01/Q03]","Local Codex daemon unavailable [Q01/Q03]","Локальна служба Codex недоступна [Q01/Q03]"));
                     return;
                 }
             }
+            if(!existing)timing.Mark(DispatchPhase.DaemonReady);
             // The initial quota read is checked again immediately before the actual queue or
             // native Send. Avoid an unnecessary third app-server connection after opening.
             ThreadInfo before = _monitor.RefreshSingleThread(candidate);
@@ -1211,12 +1235,15 @@ namespace CodexTray
                 previousReservation = old;
             }));
             if (reservation == null) return;
+            timing.Mark(DispatchPhase.Reserved);
+            SetLog(Loc.T("Проверяем квоту перед отправкой…","Checking quota before sending…","Перевіряємо квоту перед надсиланням…"));
             // The transport performs its readiness probe before invoking this callback. Serialize
             // the final authorization and actual Process.Start on the settings/UI thread: no UI
             // edit can revoke permission or change the draft in between these two operations.
             Func<ProcessStartInfo, Process> startAuthorized = delegate(ProcessStartInfo psi)
             {
                 if (_shuttingDown || !CodexMonitor.RefreshSpendPermission(fresh,candidate)) return null;
+                timing.Mark(DispatchPhase.FinalQuota);
                 ThreadInfo latest = _monitor.RefreshSingleThread(candidate);
                 if (latest == null || latest.InProgress || latest.LastUserMsgTs != before.LastUserMsgTs ||
                     (automatic && !SameAutoTurnSnapshot(before,latest))) return null;
@@ -1238,7 +1265,9 @@ namespace CodexTray
                     if (_shuttingDown || _folderPickerOpen || _popup.IsPromptEditorOpen || !MaySubmitReserved(_config, candidate.Id, automatic, fresh, CodexMonitor.NowEpoch(), reservation) ||
                         (automatic && !IsAutoRecipient(_config,candidate,fresh))) return;
                     if (!DraftTransport.Verify(draft, DraftState.Empty)) return;
+                    timing.Mark(DispatchPhase.FinalDraft);
                     started = Process.Start(psi);
+                    timing.Mark(DispatchPhase.QueueLaunch);
                     if (started == null) throw new InvalidOperationException("Queue launch returned no process.");
                 }));
                 return started;
@@ -1246,6 +1275,7 @@ namespace CodexTray
             Func<Action, bool> invokeAuthorized = delegate(Action invoke)
             {
                 if (_shuttingDown || !CodexMonitor.RefreshSpendPermission(fresh, candidate)) return false;
+                timing.Mark(DispatchPhase.FinalQuota);
                 ThreadInfo latest = _monitor.RefreshSingleThread(candidate);
                 if (latest == null || latest.InProgress || latest.LastUserMsgTs != before.LastUserMsgTs ||
                     (automatic && !SameAutoTurnSnapshot(before,latest))) return false;
@@ -1269,8 +1299,9 @@ namespace CodexTray
                 }));
                 return authorized;
             };
-            QueueSubmission result = existing ? DraftTransport.TryInvoke(draft, invokeAuthorized, SetLog)
+            QueueSubmission result = existing ? DraftTransport.TryInvoke(draft, invokeAuthorized, SetLog,timing)
                 : CodexMonitor.SendViaCli(ready.Exe,candidate,msg,SetLog,startAuthorized,ready);
+            timing.Mark(DispatchPhase.TransportReturned);
             if (result == QueueSubmission.NotSubmitted)
             {
                 if (!_shuttingDown) _widget.Dispatcher.Invoke(new Action(delegate
@@ -1288,6 +1319,7 @@ namespace CodexTray
                 if (_shuttingDown) return;
                 if (HasReceipt(candidate, reservation))
                 {
+                    timing.Mark(DispatchPhase.Receipt);
                     _widget.Dispatcher.Invoke(new Action(delegate { ConfirmReceipt(candidate, reservation); }));
                     return;
                 }
