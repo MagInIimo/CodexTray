@@ -363,7 +363,7 @@ namespace CodexTray
         private Interop.WinEventDelegate _tbHookProc;
         private IntPtr _lastTaskbarHwnd;
         private DateTime _popupOpenedUtc = DateTime.MinValue;
-        private DateTime _popupClosedUtc = DateTime.MinValue;
+        private bool _folderPickerOpen;
         private IntPtr _popupOpenedFg = IntPtr.Zero;
         private bool _wasLeftDown;
         private bool _wasRightDown;
@@ -429,8 +429,11 @@ namespace CodexTray
             {
                 // Grace period avoids Windows async foreground race closing popup immediately on open (TempTray v1.4.4 fix)
                 // Also keep popup visible when user presses Win+Shift+S / Snipping Tool to screenshot it!
-                if (_popup.IsVisible && (DateTime.UtcNow - _popupOpenedUtc).TotalMilliseconds >= 180 &&
-                    !Interop.IsScreenshotOverlay(Interop.GetForegroundWindow()))
+                IntPtr foreground = Interop.GetForegroundWindow();
+                uint foregroundPid;
+                Interop.GetWindowThreadProcessId(foreground, out foregroundPid);
+                if (_popup.IsVisible && foreground != IntPtr.Zero && foregroundPid != _myPid &&
+                    (DateTime.UtcNow - _popupOpenedUtc).TotalMilliseconds >= 180 && !Interop.IsScreenshotOverlay(foreground))
                     ClosePopup();
             };
 
@@ -552,6 +555,12 @@ namespace CodexTray
         private void WireWidgetEvents(WidgetWindow w)
         {
             w.TogglePopupRequested += TogglePopup;
+            w.PrepareContextMenu = delegate
+            {
+                if (_shuttingDown || _folderPickerOpen || _popup.IsPromptEditorOpen) return false;
+                ClosePopup();
+                return !_popup.IsVisible;
+            };
             w.LayoutChanged += delegate { PositionWidget(true); };
             w.SettingsChanged += delegate { if (_popup.IsVisible) _popup.UpdateSnapshot(_lastSnapshot); PositionWidget(false); };
             w.LanguageChanged += OnLanguageChanged;
@@ -580,27 +589,90 @@ namespace CodexTray
             PopupWindow.ShowSupportDialog(Interop.IsSystemLightTheme());
         }
 
+        internal sealed class FolderDialogOwner : System.Windows.Forms.IWin32Window
+        {
+            public IntPtr Handle { get; private set; }
+            internal FolderDialogOwner(IntPtr handle) { Handle = handle; }
+        }
+
         private void ShowSelectCodexFolder()
         {
+            if (_shuttingDown || _folderPickerOpen || _popup.IsPromptEditorOpen) return;
+            _folderPickerOpen = true;
+            _widget.CloseOpenMenu();
             ClosePopup();
+            // ContextMenu.Closed is asynchronous in WPF. Run the owned native
+            // modal after the menu/overview has released capture and focus.
+            _widget.Dispatcher.BeginInvoke(DispatcherPriority.Background,new Action(RunFolderPicker));
+        }
+
+        private void RunFolderPicker()
+        {
+            FolderDialogOwner owner = null;
+            bool saved = false;
             try
             {
+                if (_shuttingDown) return;
+                IntPtr hwnd = new System.Windows.Interop.WindowInteropHelper(_widget).Handle;
+                if (hwnd == IntPtr.Zero || !Interop.IsWindow(hwnd)) throw new InvalidOperationException("Folder dialog owner unavailable.");
+                owner = new FolderDialogOwner(hwnd);
                 using (System.Windows.Forms.FolderBrowserDialog dlg = new System.Windows.Forms.FolderBrowserDialog())
                 {
                     dlg.Description = Loc.T(
-                        "Выберите папку данных Codex (например, .codex, E:\\Codex или E:\\Codex\\home)",
-                        "Select your Codex data folder (e.g. .codex, E:\\Codex, or E:\\Codex\\home)");
-                    if (!string.IsNullOrWhiteSpace(_config.CodexHomePath) && Directory.Exists(_config.CodexHomePath))
-                        dlg.SelectedPath = _config.CodexHomePath;
-                    if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK && !string.IsNullOrWhiteSpace(dlg.SelectedPath))
+                        "Выберите папку данных Codex: .codex, sessions или home, где хранятся журналы чатов.",
+                        "Select your Codex data folder: .codex, sessions, or home containing the chat logs.",
+                        "Виберіть папку даних Codex: .codex, sessions або home з журналами чатів.");
+                    dlg.ShowNewFolderButton = false;
+                    string initial = _config.CodexHomePath;
+                    if (string.IsNullOrWhiteSpace(initial) || !Directory.Exists(initial))
+                        initial = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex");
+                    if (Directory.Exists(initial)) dlg.SelectedPath = initial;
+                    // The widget is a persistent HWND, unlike a closing WPF popup.
+                    // Explicit ownership keeps the picker visible and modal even
+                    // when the user has just switched left/right-click surfaces.
+                    for (;;)
                     {
-                        _config.CodexHomePath = CodexMonitor.NormalizeCodexHome(dlg.SelectedPath);
-                        _config.Save();
-                        DoPoll(true);
+                        if (dlg.ShowDialog(owner) != System.Windows.Forms.DialogResult.OK) return;
+                        string normalized;
+                        if (!CodexMonitor.TryNormalizeSelectedCodexHome(dlg.SelectedPath,out normalized))
+                        {
+                            System.Windows.Forms.MessageBox.Show(owner,Loc.T(
+                                "В этой папке нет данных Codex. Выберите папку .codex, содержащую sessions или archived_sessions, либо саму папку sessions.",
+                                "No Codex data found in this folder. Choose .codex containing sessions or archived_sessions, or the sessions folder itself.",
+                                "У цій папці немає даних Codex. Виберіть .codex із sessions або archived_sessions, або саму папку sessions."),
+                                "CodexTray",System.Windows.Forms.MessageBoxButtons.OK,System.Windows.Forms.MessageBoxIcon.Warning);
+                            continue;
+                        }
+                        string previous = _config.CodexHomePath;
+                        _config.CodexHomePath = normalized;
+                        if (!_config.TrySave())
+                        {
+                            _config.CodexHomePath = previous;
+                            throw new IOException("Could not save folder setting.");
+                        }
+                        saved = true;
+                        break;
                     }
                 }
             }
-            catch { }
+            catch
+            {
+                string message = Loc.T("Не удалось открыть или сохранить выбор папки Codex. Предыдущая папка сохранена.",
+                    "Could not open or save the Codex folder selection. Your previous folder is unchanged.",
+                    "Не вдалося відкрити або зберегти вибір папки Codex. Попередню папку збережено.");
+                if (owner != null && Interop.IsWindow(owner.Handle))
+                    System.Windows.Forms.MessageBox.Show(owner,message,"CodexTray",System.Windows.Forms.MessageBoxButtons.OK,System.Windows.Forms.MessageBoxIcon.Warning);
+                else SetLog(message);
+            }
+            finally
+            {
+                _folderPickerOpen = false;
+                if (!_shuttingDown)
+                {
+                    PositionWidget(true);
+                    if (saved) DoPoll(true);
+                }
+            }
         }
 
         private void ShowColorDialog()
@@ -755,7 +827,7 @@ namespace CodexTray
             if (_sending) return;
 
             CheckDelayedReceipts(snap, now);
-            if (_popup.IsPromptEditorOpen || !_config.AutoEnabled || !CodexMonitor.CanDispatch(snap, _config.AllowCredits, now)) return;
+            if (_folderPickerOpen || _popup.IsPromptEditorOpen || !_config.AutoEnabled || !CodexMonitor.CanDispatch(snap, _config.AllowCredits, now)) return;
             List<ThreadInfo> ready = new List<ThreadInfo>();
             foreach (ThreadInfo ti in snap.Threads)
             {
@@ -954,7 +1026,7 @@ namespace CodexTray
             _widget.Dispatcher.Invoke(new Action(delegate
             {
                 long now = CodexMonitor.NowEpoch();
-                if (_shuttingDown || _popup.IsPromptEditorOpen || !MaySubmitReserved(_config, candidate.Id, automatic, fresh, now)) return;
+                if (_shuttingDown || _folderPickerOpen || _popup.IsPromptEditorOpen || !MaySubmitReserved(_config, candidate.Id, automatic, fresh, now)) return;
                 long? window = DueWindow(_config, candidate, fresh, now, _observedResetEpoch, _observedResetAtEpoch);
                 SentRecord old = Previous(candidate.Id);
                 if (HasReceipt(candidate, old)) { ConfirmReceipt(candidate, old); return; }
@@ -1032,7 +1104,7 @@ namespace CodexTray
                     ConfirmReceipt(candidate, old);
                     return;
                 }
-                if (_shuttingDown || _popup.IsPromptEditorOpen || !MaySubmitReserved(_config, candidate.Id, automatic, fresh, CodexMonitor.NowEpoch()))
+                if (_shuttingDown || _folderPickerOpen || _popup.IsPromptEditorOpen || !MaySubmitReserved(_config, candidate.Id, automatic, fresh, CodexMonitor.NowEpoch()))
                 {
                     SetLog(CreditPauseText());
                     return;
@@ -1076,7 +1148,7 @@ namespace CodexTray
                 Process started = null;
                 _widget.Dispatcher.Invoke(new Action(delegate
                 {
-                    if (_shuttingDown || _popup.IsPromptEditorOpen || !MaySubmitReserved(_config, candidate.Id, automatic, fresh, CodexMonitor.NowEpoch(), reservation)) return;
+                    if (_shuttingDown || _folderPickerOpen || _popup.IsPromptEditorOpen || !MaySubmitReserved(_config, candidate.Id, automatic, fresh, CodexMonitor.NowEpoch(), reservation)) return;
                     // Set the receipt boundary after the readiness probe so unrelated earlier
                     // log events cannot confirm this new queue invocation.
                     long latestOffset = GetReceiptOffset(candidate);
@@ -1088,7 +1160,7 @@ namespace CodexTray
                         if (!_config.TrySave()) { reservation.PendingOffset = original; return; }
                         offset = latestOffset;
                     }
-                    if (_shuttingDown || _popup.IsPromptEditorOpen || !MaySubmitReserved(_config, candidate.Id, automatic, fresh, CodexMonitor.NowEpoch(), reservation)) return;
+                    if (_shuttingDown || _folderPickerOpen || _popup.IsPromptEditorOpen || !MaySubmitReserved(_config, candidate.Id, automatic, fresh, CodexMonitor.NowEpoch(), reservation)) return;
                     if (!DraftTransport.Verify(draft, DraftState.Empty)) return;
                     started = Process.Start(psi);
                     if (started == null) throw new InvalidOperationException("Queue launch returned no process.");
@@ -1103,7 +1175,7 @@ namespace CodexTray
                 bool authorized = false;
                 _widget.Dispatcher.Invoke(new Action(delegate
                 {
-                    if (_shuttingDown || _popup.IsPromptEditorOpen || !MaySubmitReserved(_config, candidate.Id, automatic, fresh, CodexMonitor.NowEpoch(), reservation)) return;
+                    if (_shuttingDown || _folderPickerOpen || _popup.IsPromptEditorOpen || !MaySubmitReserved(_config, candidate.Id, automatic, fresh, CodexMonitor.NowEpoch(), reservation)) return;
                     long latestOffset = GetReceiptOffset(candidate);
                     if (latestOffset < offset || latestOffset < 0) return;
                     if (latestOffset != offset)
@@ -1164,7 +1236,7 @@ namespace CodexTray
 
         private void PositionWidget(bool force)
         {
-            if (_shuttingDown) return;
+            if (_shuttingDown || _folderPickerOpen) return;
             IntPtr taskbarHwnd;
             Interop.RECT tbRect, trayRect;
             if (!Interop.TryGetTaskbarAnchors(out taskbarHwnd, out tbRect, out trayRect)) return;
@@ -1280,8 +1352,12 @@ namespace CodexTray
 
         private void TogglePopup()
         {
+            if (_shuttingDown || _folderPickerOpen) return;
+            _widget.CloseOpenMenu();
             if (_popup.IsVisible) { ClosePopup(); return; }
-            if ((DateTime.UtcNow - _popupClosedUtc).TotalMilliseconds < 160) return;
+            // Explicit left clicks must not be discarded just because the user
+            // rapidly switched surfaces. Native outside-focus dismissals are
+            // separately scoped to other processes and outside the widget.
 
             _popup.UpdateSnapshot(_lastSnapshot);
             CheckForUpdatesAsync(false);
@@ -1329,7 +1405,6 @@ namespace CodexTray
             {
                 _popup.FlushPendingInputs();
                 _popup.Hide();
-                _popupClosedUtc = DateTime.UtcNow;
             }
             _widget.SetPopupOpen(false);
         }

@@ -219,6 +219,15 @@ namespace CodexTray
             catch { return path.Trim().Trim('"'); }
         }
 
+        // A manually selected directory must resolve to an actual Codex layout.
+        // Cancel or an unrelated directory must never replace a working setting.
+        internal static bool TryNormalizeSelectedCodexHome(string path,out string normalized)
+        {
+            normalized = NormalizeCodexHome(path);
+            if (!HasCodexLayout(normalized)) { normalized = ""; return false; }
+            return true;
+        }
+
         private static bool HasCodexLayout(string dir)
         {
             if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return false;

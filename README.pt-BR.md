@@ -5,9 +5,9 @@
 <h1 align="center">CodexTray</h1>
 <p align="center"><b>Conheça seus limites. Continue trabalhando.</b></p>
 <p align="center">Um assistente nativo e leve do Codex Desktop para Windows.</p>
-<p align="center"><b>v2.0.4</b> · Windows 10 / 11 (x64) · 7 idiomas · MIT</p>
+<p align="center"><b>v2.0.5</b> · Windows 10 / 11 (x64) · 7 idiomas · MIT</p>
 <p align="center">
-  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.4/CodexTray.exe"><b>Baixar v2.0.4</b></a> · <a href="CHANGELOG.md">Novidades</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Relatar um erro</a>
+  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.5/CodexTray.exe"><b>Baixar v2.0.5</b></a> · <a href="CHANGELOG.md">Novidades</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Relatar um erro</a>
 </p>
 <p align="right"><sub>Desenvolvido por MagInIimo</sub></p>
 
@@ -19,7 +19,10 @@
 
 ## Novidades da versão 2.0
 
-**v2.0.4:** recupera a janela histórica correta quando o limite informa apenas o horário, reconhece o caractere de preenchimento no editor realmente vazio e elimina a dependência do foco do mouse sem enfraquecer a verificação do chat nem a proteção contra créditos ou duplicatas. Passou por 540 verificações offline e testes nativos de janela; uma única solicitação automática foi confirmada após a redefinição real, com créditos desativados.
+**v2.0.5:** O widget horizontal exibe o mascote local selecionado ou a imagem alternativa. O seletor manual da pasta do Codex usa uma janela com proprietário estável, aceita a pasta do Codex ou `sessions` e preserva as configurações ao cancelar. Os cliques esquerdo e direito alternam entre a visão geral e o menu de contexto. Foram aprovadas 554 verificações offline e os testes de geometria do Windows.
+
+<p align="center"><img src="docs/widget_horizontal.png" alt="Widget horizontal com mascote de demonstração" width="330" /></p>
+<p align="center"><sub>Widget horizontal com mascote de demonstração</sub></p>
 
 ### Seus limites de relance
 
@@ -49,9 +52,9 @@
 
 | Sistema | Ambiente | Arquivo | Tamanho |
 |---|---|---|---|
-| Windows 10 / 11 (x64) | `.NET Framework 4.8` | [CodexTray.exe v2.0.4](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.4/CodexTray.exe) | 446 KiB |
+| Windows 10 / 11 (x64) | `.NET Framework 4.8` | [CodexTray.exe v2.0.5](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.5/CodexTray.exe) | 451 KiB |
 
-SHA-256: `E3C78D0A86CB9440C7B9ED00194D9847A58276CAF453733C81A60D6F610119DD`
+SHA-256: `C3072E6355892F218E2F5A95F8AAD6100C54781359D8DD1A6CCD06C8BBE8BE50`
 
 Execute o EXE para instalar ou atualizar sua cópia sem exigir administrador. Todas as versões publicadas estão em [Releases](https://github.com/MagInIimo/CodexTray/releases).
 

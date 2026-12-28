@@ -1187,6 +1187,15 @@ namespace CodexTray
                 Check(custom!=null&&custom.IsCustomImage&&custom.Icon!=null&&custom.Name==null,"Unavailable pet has custom picture without misleading pet name");
                 var actual=new CodexPetInfo{Id="hoots",Name="Hoots",Icon=art};
                 Check(object.ReferenceEquals(CustomPortrait.FallbackFrom(actual,output),actual),"Real available pet art has priority");
+            var pillCfg=Config(); pillCfg.SetLayoutMode(WidgetLayoutMode.Horizontal);
+            var pillHost=new Grid(); var palette=Palette.Create(false); var emptySnap=new CodexSnapshot();
+            WidgetWindow.PopulateContent(pillHost,emptySnap,pillCfg,palette,actual.Icon);
+            var pillRow=(StackPanel)pillHost.Children[0]; var pillImage=pillRow.Children[0] as Image;
+            Check(pillImage!=null&&ReferenceEquals(pillImage.Source,actual.Icon)&&pillImage.Width==16&&pillImage.Height==16,"Horizontal widget uses selected pet at fixed icon geometry");
+            WidgetWindow.PopulateContent(pillHost,emptySnap,pillCfg,palette,custom.Icon);
+            Check(ReferenceEquals(((Image)((StackPanel)pillHost.Children[0]).Children[0]).Source,custom.Icon),"Horizontal widget uses custom fallback portrait");
+            WidgetWindow.PopulateContent(pillHost,emptySnap,pillCfg,palette);
+            Check(!(((StackPanel)pillHost.Children[0]).Children[0] is Image),"No portrait restores default Codex glyph");
                 Check(CustomPortrait.FallbackFrom(new CodexPetInfo{Id="hoots",Name="Hoots"},output).IsCustomImage,"Missing decoded pet art uses custom fallback");
                 byte[] original=File.ReadAllBytes(output);
                 File.WriteAllBytes(invalid,new byte[]{1,2,3,4,5});
@@ -1218,6 +1227,21 @@ namespace CodexTray
                 Check(DraftTransport.IsVerifiedPaddingValue("\n",true),"Exact trailingBreak plus a single provider newline is empty");
                 Check(DraftTransport.IsVerifiedPaddingValue("\r",true)&&DraftTransport.IsVerifiedPaddingValue(" ",true),"Only one-character whitespace is accepted as structural padding");
                 Check(!DraftTransport.IsVerifiedPaddingValue("\n",false)&&!DraftTransport.IsVerifiedPaddingValue("x",true)&&!DraftTransport.IsVerifiedPaddingValue("  ",true)&&!DraftTransport.IsVerifiedPaddingValue(null,true),"No structural marker, real text, multiple whitespace or missing value cannot infer blank");
+                var menuTransition=new TrayMenuTransition();
+                int first=menuTransition.Begin(); Check(menuTransition.Pending,"Right click queues exactly one menu generation");
+                menuTransition.Cancel();Check(!menuTransition.TryCommit(first)&&!menuTransition.Pending,"Rapid left cancels stale pending menu");
+                int second=menuTransition.Begin();int third=menuTransition.Begin();Check(!menuTransition.TryCommit(second)&&menuTransition.Pending,"A stale generation cannot consume newer right click");
+                Check(menuTransition.TryCommit(third)&&!menuTransition.Pending&&!menuTransition.TryCommit(third),"Latest gesture commits exactly once");
+                int fourth=menuTransition.Begin();menuTransition.Cancel();Check(!menuTransition.TryCommit(fourth),"Right toggle or modal transition cancels queued menu");
+                string pickRoot=Path.Combine(dir,"picker-fixture");Directory.CreateDirectory(pickRoot);
+                string home=Path.Combine(pickRoot,".codex");string sessions=Path.Combine(home,"sessions");Directory.CreateDirectory(sessions);
+                string normalized;Check(CodexMonitor.TryNormalizeSelectedCodexHome(home,out normalized)&&normalized==home,"Folder picker accepts actual Codex home");
+                Check(CodexMonitor.TryNormalizeSelectedCodexHome(sessions,out normalized)&&normalized==home,"Selecting sessions normalizes to the data home");
+                Check(CodexMonitor.TryNormalizeSelectedCodexHome(pickRoot,out normalized)&&normalized==home,"Selecting containing folder resolves nested Codex home");
+                string wrong=Path.Combine(dir,"not-codex");Directory.CreateDirectory(wrong);
+                Check(!CodexMonitor.TryNormalizeSelectedCodexHome(wrong,out normalized)&&normalized=="","Unrelated directory cannot replace existing Codex home");
+                Check(!CodexMonitor.TryNormalizeSelectedCodexHome(null,out normalized)&&normalized=="","Cancelled/empty selection has no valid data home");
+                var dialogOwner=new CodexTrayApp.FolderDialogOwner(new IntPtr(123));Check(dialogOwner.Handle==new IntPtr(123),"Explicit native HWND owner preserved without subclassing the widget");
                 CustomFallbackImage(dir);
                 Console.WriteLine("PASS: "+checks+" offline assertions.");return 0;
             } catch(Exception e){Console.Error.WriteLine("FAIL: "+e);return 1;}

@@ -9,6 +9,21 @@ using System.Windows.Shapes;
 
 namespace CodexTray
 {
+    // UI-thread generation gate; latest click wins even when a context menu
+    // creation is queued on the Dispatcher. No native focus or input simulation.
+    internal sealed class TrayMenuTransition
+    {
+        private int _generation;
+        internal bool Pending { get; private set; }
+        internal int Begin() { Pending=true; return ++_generation; }
+        internal void Cancel() { ++_generation; Pending=false; }
+        internal bool TryCommit(int token)
+        {
+            if (!Pending || token!=_generation) return false;
+            Pending=false; return true;
+        }
+    }
+
     public sealed class WidgetWindow : Window
     {
         private readonly AppConfig _config;
@@ -33,6 +48,7 @@ namespace CodexTray
         private bool _lastChromeBorder;
         private string _lastChromeStyle;
         private string _lastContentKey;
+        private ImageSource _lastPillPortrait;
         private string _lastTipKey;
         private Size _cachedSize;
         private string _cachedSizeKey;
@@ -40,6 +56,9 @@ namespace CodexTray
         private ContextMenu _openMenu;
         private System.Windows.Threading.DispatcherTimer _menuDismissTimer;
         private IntPtr _menuOpenFg;
+        private DateTime _menuOpenedUtc = DateTime.MinValue;
+        private readonly TrayMenuTransition _menuTransition = new TrayMenuTransition();
+        internal Func<bool> PrepareContextMenu { get; set; }
         private bool _wasLeftDown;
         private bool _wasRightDown;
         private bool _wasMidDown;
@@ -290,13 +309,26 @@ namespace CodexTray
 
         private void OnRightClick(object sender, MouseButtonEventArgs e)
         {
-            if (_openMenu != null && _openMenu.IsOpen)
+            e.Handled = true;
+            if (_menuTransition.Pending || (_openMenu != null && _openMenu.IsOpen))
             {
                 CloseOpenMenu();
-                e.Handled = true;
                 return;
             }
+            // Exactly one surface owns the gesture. Flush/hide the overview
+            // BEFORE creating the native WPF context popup; never open a menu
+            // on top of an in-progress integrated editor or modal picker.
+            if (PrepareContextMenu != null && !PrepareContextMenu()) return;
+            int token = _menuTransition.Begin();
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input,new Action(delegate
+            {
+                if (!_menuTransition.TryCommit(token) || !IsVisible) return;
+                OpenContextMenu();
+            }));
+        }
 
+        private void OpenContextMenu()
+        {
             ContextMenu menu = BuildContextMenu();
             menu.PlacementTarget = _pillBorder;
             menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Top;
@@ -316,28 +348,29 @@ namespace CodexTray
                 if (hs != null && hs.Handle != IntPtr.Zero)
                     Interop.SetForegroundWindow(hs.Handle);
                 _menuOpenFg = Interop.GetForegroundWindow();
+                _menuOpenedUtc = DateTime.UtcNow;
+                Interop.GetAsyncKeyState(Interop.VK_ESCAPE);
                 _menuDismissTimer.Start();
             };
 
             menu.Closed += delegate
             {
-                _menuDismissTimer.Stop();
-                if (_openMenu == menu) _openMenu = null;
+                // A stale native Closed notification may arrive after a newer
+                // menu was opened. It must not stop that newer menu's timer.
+                if (_openMenu == menu) { _menuDismissTimer.Stop(); _openMenu = null; }
             };
 
             _openMenu = menu;
             menu.IsOpen = true;
-            e.Handled = true;
         }
 
         public void CloseOpenMenu()
         {
+            _menuTransition.Cancel();
             _menuDismissTimer.Stop();
-            if (_openMenu != null)
-            {
-                _openMenu.IsOpen = false;
-                _openMenu = null;
-            }
+            ContextMenu closing = _openMenu;
+            _openMenu = null;
+            if (closing != null) closing.IsOpen = false;
         }
 
         private void OnMenuDismissTick(object sender, EventArgs e)
@@ -355,7 +388,11 @@ namespace CodexTray
             }
 
             IntPtr curFg = Interop.GetForegroundWindow();
-            if (_menuOpenFg != IntPtr.Zero && curFg != _menuOpenFg && !IsWindowOwnedByMe(curFg))
+            // Windows can momentarily report the old foreground during the
+            // overview -> context-menu HWND handoff. Outside clicks and Escape
+            // still close it; only ignore this brief asynchronous focus race.
+            if ((DateTime.UtcNow - _menuOpenedUtc).TotalMilliseconds >= 260 && _menuOpenFg != IntPtr.Zero &&
+                curFg != IntPtr.Zero && curFg != _menuOpenFg && !IsWindowOwnedByMe(curFg))
             {
                 CloseOpenMenu();
                 return;
@@ -501,7 +538,10 @@ namespace CodexTray
 
             MenuItem folderMenu = MakeMenuItem(Loc.T("Папка Codex", "Codex folder"), false, false, _palette);
             MenuItem pickFolderItem = MakeMenuItem(Loc.T("Выбрать вручную…", "Choose manually…"), false, false, _palette);
-            pickFolderItem.Click += delegate { if (SelectCodexFolderRequested != null) Dispatcher.BeginInvoke(SelectCodexFolderRequested); };
+            pickFolderItem.Click += delegate {
+                CloseOpenMenu();
+                if (SelectCodexFolderRequested != null) Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,SelectCodexFolderRequested);
+            };
             folderMenu.Items.Add(pickFolderItem);
             MenuItem autoFolderItem = MakeMenuItem(Loc.T("Автопоиск", "Auto-detect"), true, string.IsNullOrWhiteSpace(_config.CodexHomePath), _palette);
             autoFolderItem.Click += delegate
@@ -851,13 +891,24 @@ namespace CodexTray
             string key = string.Format("{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}",
                 _config.GetLayoutMode(), _config.ShowLabels.ToString() + "/" + _config.ShowUsedQuota, _isLight, Loc.LanguageCode,
                 _snapshot.HasRateLimits.ToString() + "/" + _snapshot.HasPrimaryQuota.ToString() + "/" + _snapshot.HasSecondaryQuota.ToString(), rem5, rem7, resetStr);
-            if (!force && key == _lastContentKey) return;
+            ImageSource portrait = null;
+            if (!_config.MemoryOnly && _config.GetLayoutMode() == WidgetLayoutMode.Horizontal)
+            {
+                try
+                {
+                    var pet = CustomPortrait.WithFallback(CodexPet.GetCurrent());
+                    if (pet != null) portrait = pet.Icon;
+                }
+                catch { }
+            }
+            if (!force && key == _lastContentKey && ReferenceEquals(portrait, _lastPillPortrait)) return;
             _lastContentKey = key;
+            _lastPillPortrait = portrait;
 
-            PopulateContent(_contentHost, _snapshot, _config, _palette);
+            PopulateContent(_contentHost, _snapshot, _config, _palette, portrait);
         }
 
-        public static void PopulateContent(Grid host, CodexSnapshot snap, AppConfig cfg, Palette pal)
+        public static void PopulateContent(Grid host, CodexSnapshot snap, AppConfig cfg, Palette pal, ImageSource portrait = null)
         {
             host.Children.Clear();
             host.RowDefinitions.Clear();
@@ -890,7 +941,15 @@ namespace CodexTray
                     VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(7, 0, 8, 0)
                 };
-                FrameworkElement icon = Theme.CreateCodexIcon(16, pal.Accent, Colors.White);
+                FrameworkElement icon;
+                if (portrait != null)
+                {
+                    var image = new Image { Source = portrait, Width = 16, Height = 16,
+                        Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center };
+                    RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+                    icon = image;
+                }
+                else icon = Theme.CreateCodexIcon(16, pal.Accent, Colors.White);
                 icon.Margin = new Thickness(0, 0, 6, 0);
                 row.Children.Add(icon);
 

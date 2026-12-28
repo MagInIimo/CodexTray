@@ -2,6 +2,13 @@
 
 All notable changes to **CodexTray** from `v1.0.0` onward. Downloads are available on the [releases page](https://github.com/MagInIimo/CodexTray/releases).
 
+## v2.0.5 - 2026-12-28
+
+- Show the available local Codex companion or user-selected fallback portrait in the horizontal taskbar pill, keeping its icon footprint fixed. Use the standard Codex glyph when neither is available. The visible portrait refreshes when the selection or fallback changes; no installed pet artwork is distributed.
+- Make the manual folder picker an explicitly owned modal dialog that remains available after closing the context menu. Accept the Codex home, its `sessions` directory, or a home containing `.codex`; report invalid paths and preserve the previous setting on cancellation or failure.
+- Serialize left/right click transitions so a pending stale context menu cannot compete with the overview. Defer automation preflight while folder settings are open without interrupting an already started turn.
+- Validation: 554 offline assertions, native anchored window checks and a local render of the real selected companion in the 16×16 pill slot. Manual native folder interaction and the newly installed build's next real reset are not independently replayed in the test harness. The real auto-continuation confirmation in v2.0.4 remains documented below.
+
 ## v2.0.4 — 2026-12-28
 
 - Recover the original primary quota reset from a time-only usage-limit reply only when the exact stopped turn is corroborated by near-completion typed Codex quota windows. Separate quota buckets and later readings cannot replace that historical identity. Unknown, stale, ambiguous or denied permission remains fail-closed.
