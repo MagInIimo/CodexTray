@@ -2,6 +2,12 @@
 
 All notable changes to **CodexTray** from `v1.0.0` onward. Downloads are available on the [releases page](https://github.com/MagInIimo/CodexTray/releases).
 
+## v2.0.9 — 2026-12-28
+
+- Fix D01 for relocated, auto-discovered Codex homes (for example on E:). Resolve the actual selected session's nearest home identically to queue and credit checks; read its state database instead of hard-coding the C: user directory.
+- Compare native volume/file identities so different path aliases or junctions to the same database are not mistaken for distinct profiles. If multiple distinct known databases exist, require a real exact-thread route transition before submitting; when the route is already matched and ambiguous, ask to open another chat first. Unknown routes, draft metadata and receipt safeguards remain fail-closed.
+- Validation: 715 offline assertions, native popup geometry, native file-identity/junction check and independent review. Actual relocated desktop sending requires live retest; no live user prompts were submitted by the test harness.
+
 ## v2.0.8 — 2026-12-28
 
 - Identify the actual official OpenAI.Codex Windows package and unique native window without depending on its localized title. For the already-open exact selected composer, two consistent verified observations now avoid unnecessary maximize/restore operations.

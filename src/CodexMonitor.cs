@@ -79,6 +79,7 @@ namespace CodexTray
         public bool AnySelectedWorking { get; set; }
         public bool AnySelectedLimit5h { get; set; }
         public string ActiveCodexHome { get; set; }
+        public List<string> KnownCodexHomes { get; set; }
         public string EmptyReason { get; set; } // "", "no_folder", "no_sessions", "no_limits"
         public List<ThreadInfo> Threads { get; set; }
         // Observed local top-level chat tokens, not a division of account quota.
@@ -438,6 +439,7 @@ namespace CodexTray
                 _cachedFiles = FindRecentRollouts(_cachedHomes, 60);
             }
 
+            snap.KnownCodexHomes = new List<string>(_cachedHomes);
             if (_cachedHomes.Count > 0)
                 snap.ActiveCodexHome = _cachedHomes[0];
 
@@ -1908,7 +1910,7 @@ namespace CodexTray
             return output.Append((char)34).ToString();
         }
 
-        private static string ThreadHome(ThreadInfo ti)
+        internal static string ThreadHome(ThreadInfo ti)
         {
             if (ti == null || string.IsNullOrEmpty(ti.FilePath)) return null;
             DirectoryInfo dir = new FileInfo(ti.FilePath).Directory;

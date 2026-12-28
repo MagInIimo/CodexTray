@@ -237,6 +237,9 @@ namespace CodexTray
                   DraftTransport.IsPackagedCodexPath(@"C:\Program Files\WindowsApps\OpenAI.Codex_1.2.3_x64__xyz\app\Codex.exe"),"Desktop identity independent of window title");
             Check(!DraftTransport.IsPackagedCodexPath(@"C:\Other\ChatGPT.exe") && !DraftTransport.IsPackagedCodexPath(@"C:\Program Files\WindowsApps\Other_1\ChatGPT.exe"),"Spoof window executable rejected");
             Check(DraftTransport.IsCodexPackageFamily("OpenAI.Codex_2p2nqsd0c76g0")&&!DraftTransport.IsCodexPackageFamily("OpenAI.Codex_fake")&&!DraftTransport.IsCodexPackageFamily(null),"Actual package family must match, not only file path");
+            Check(DraftTransport.IsOnlyKnownDatabase(@"E:\Codex\state.sqlite",new[]{@"E:\Codex\state.sqlite",@"e:\codex\state.sqlite"}),"One physical desktop database is enough on relocated drive");
+            Check(!DraftTransport.IsOnlyKnownDatabase(@"E:\Codex\state.sqlite",new[]{@"E:\Codex\state.sqlite",@"C:\User\state.sqlite"}) &&
+                  !DraftTransport.IsOnlyKnownDatabase(@"E:\Codex\state.sqlite",new[]{@"E:\Codex\state.sqlite",null}),"Multiple or unreadable desktop state databases require explicit route transition");
             Check(DraftTransport.IsThreadUnderHome(@"D:\CodexHome\sessions\2026\rollout.jsonl",@"D:\CodexHome") &&
                   !DraftTransport.IsThreadUnderHome(@"D:\CodexHomeOther\sessions\rollout.jsonl",@"D:\CodexHome") &&
                   !DraftTransport.IsThreadUnderHome(@"D:\CodexHome\config.json",@"D:\CodexHome") &&

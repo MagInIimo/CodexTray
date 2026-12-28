@@ -1086,7 +1086,7 @@ namespace CodexTray
                 eligible = true;
             }));
             if (!eligible) return;
-            using (DraftTarget draft = DraftTransport.Probe(candidate, SetLog, !automatic, fresh.ActiveCodexHome))
+            using (DraftTarget draft = DraftTransport.Probe(candidate, SetLog, !automatic, fresh.KnownCodexHomes))
             {
                 if (draft.State == DraftState.Unknown)
                 {

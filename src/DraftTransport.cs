@@ -27,6 +27,9 @@ namespace CodexTray
         internal string Title;
         internal string FailureReason;
         internal bool WaitingForComposer;
+        internal bool RequiresRouteTransition;
+        internal bool RouteTransitionProven;
+        internal string DatabaseIdentity;
         public void Dispose() { DraftTransport.RestoreWindow(this); }
     }
 
@@ -59,6 +62,14 @@ namespace CodexTray
         [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint from, uint to, bool attach);
         [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
         [DllImport("kernel32.dll",CharSet=CharSet.Unicode)] private static extern int GetPackageFamilyName(IntPtr process,ref uint length,StringBuilder family);
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativeFileIdentity
+        {
+            public uint Attributes;
+            public System.Runtime.InteropServices.ComTypes.FILETIME Creation,Access,Write;
+            public uint VolumeSerial,SizeHigh,SizeLow,Links,IndexHigh,IndexLow;
+        }
+        [DllImport("kernel32.dll",SetLastError=true)] private static extern bool GetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle file,out NativeFileIdentity info);
 
         private static bool AcquireForeground(DraftTarget target)
         {
@@ -626,6 +637,11 @@ namespace CodexTray
         private static bool ReadState(DraftTarget target, out bool routeMatches, out bool storedDraft, bool initialize)
         {
             routeMatches = false; storedDraft = true;
+            if (target.DatabaseIdentity!=null && !string.Equals(target.DatabaseIdentity,PhysicalDatabaseIdentity(target.Database),StringComparison.OrdinalIgnoreCase))
+            {
+                target.FailureReason=Loc.T("Файл состояния Codex изменился [D09]","Codex state file changed [D09]","Файл стану Codex змінився [D09]");
+                return false;
+            }
             if (!File.Exists(target.Database))
             {
                 target.FailureReason=Loc.T("База состояния Codex не найдена [D02]","Codex state database not found [D02]","Базу стану Codex не знайдено [D02]");
@@ -700,20 +716,70 @@ namespace CodexTray
             catch { return false; }
         }
 
-        internal static DraftTarget Probe(ThreadInfo ti, Action<string> log, bool manual = false, string activeHome = null)
+        private static string PhysicalDatabaseIdentity(string path)
+        {
+            try
+            {
+                using (var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))
+                {
+                    NativeFileIdentity info;
+                    if (!GetFileInformationByHandle(f.SafeFileHandle,out info) || (info.IndexHigh==0 && info.IndexLow==0)) return null;
+                    return info.VolumeSerial.ToString("X8")+":"+info.IndexHigh.ToString("X8")+":"+info.IndexLow.ToString("X8");
+                }
+            }
+            catch { return null; }
+        }
+
+        internal static bool IsOnlyKnownDatabase(string selected,IEnumerable<string> databases)
+        {
+            if (string.IsNullOrEmpty(selected) || databases==null) return false;
+            var distinct=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach(string item in databases)
+            {
+                if (string.IsNullOrEmpty(item)) return false;
+                distinct.Add(item);
+            }
+            return distinct.Count==1 && distinct.Contains(selected);
+        }
+
+        private static bool ResolveSelectedDatabase(ThreadInfo ti,IEnumerable<string> knownHomes,DraftTarget target)
+        {
+            string home=CodexMonitor.ThreadHome(ti);
+            if (!IsThreadUnderHome(ti.FilePath,home)) return false;
+            string defaultHome=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".codex");
+            string db=Path.Combine(home,".codex-global-state.sqlite");
+            string identity=PhysicalDatabaseIdentity(db);
+            if (identity==null) return false;
+            var homes=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (knownHomes!=null) foreach(string h in knownHomes)
+                if (!string.IsNullOrWhiteSpace(h)) homes.Add(Path.GetFullPath(h).TrimEnd(Path.DirectorySeparatorChar));
+            homes.Add(Path.GetFullPath(defaultHome).TrimEnd(Path.DirectorySeparatorChar));
+            // The chosen file must belong to a home actually discovered by the monitor.
+            if (!homes.Contains(Path.GetFullPath(home).TrimEnd(Path.DirectorySeparatorChar))) return false;
+            var identities=new List<string>();
+            foreach(string h in homes)
+            {
+                string p=Path.Combine(h,".codex-global-state.sqlite");
+                if (File.Exists(p)) identities.Add(PhysicalDatabaseIdentity(p));
+            }
+            target.Database=db;
+            target.DatabaseIdentity=identity;
+            // Junctions to another drive resolve to the same actual DB. An independently
+            // discovered single state DB also works. If multiple desktop profiles exist, a
+            // every home must prove a route transition caused by opening the exact thread.
+            target.RequiresRouteTransition=!IsOnlyKnownDatabase(identity,identities);
+            return true;
+        }
+
+        internal static DraftTarget Probe(ThreadInfo ti, Action<string> log, bool manual = false, IEnumerable<string> knownHomes = null)
         {
             var target = new DraftTarget { State = DraftState.Unknown, FailureReason = Loc.T("Неверный или неподдерживаемый чат", "Invalid or unsupported chat", "Неправильний або непідтримуваний чат") };
             Guid id;
             if (ti == null || !Guid.TryParseExact(ti.Id, "D", out id) || string.IsNullOrEmpty(ti.FilePath)) return target;
-            string home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".codex");
             try
             {
-                // The packaged desktop's active route/owner must come from its known local state.
-                // A custom log directory alone does not establish that it belongs to this HWND.
-                if (!IsThreadUnderHome(ti.FilePath,home) ||
-                    (!string.IsNullOrWhiteSpace(activeHome) && !string.Equals(Path.GetFullPath(activeHome).TrimEnd(Path.DirectorySeparatorChar),Path.GetFullPath(home).TrimEnd(Path.DirectorySeparatorChar),StringComparison.OrdinalIgnoreCase)))
-                { target.FailureReason=Loc.T("Папка чата не совпадает с проверенным профилем Codex [D01]","Chat home does not match verified Codex profile [D01]","Папка чату не збігається з перевіреним профілем Codex [D01]"); return target; }
-                target.Database = Path.Combine(home, ".codex-global-state.sqlite");
+                if (!ResolveSelectedDatabase(ti,knownHomes,target))
+                { target.FailureReason=Loc.T("В найденной папке чата не подтверждена база состояния Codex [D01]","Chat home has no verified Codex state database [D01]","У знайденій папці чату не підтверджено базу стану Codex [D01]"); return target; }
                 target.ThreadId = id.ToString("D"); target.Title = ti.Title;
                 string suffix = " \u00b7 " + target.ThreadId.Substring(0, 8);
                 if (!string.IsNullOrEmpty(target.Title) && target.Title.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
@@ -725,6 +791,11 @@ namespace CodexTray
                 bool routeMatches, storedDraft;
                 target.FailureReason = Loc.T("Не удалось прочитать состояние рабочего чата", "Could not read the desktop chat state", "Не вдалося прочитати стан робочого чату");
                 if (!ReadState(target, out routeMatches, out storedDraft, true)) return target;
+                if (target.RequiresRouteTransition && routeMatches)
+                {
+                    target.FailureReason=Loc.T("Найдено несколько профилей Codex: выберите другой чат, затем повторите [D08]","Several Codex profiles found: open another chat, then retry [D08]","Знайдено кілька профілів Codex: відкрийте інший чат і повторіть [D08]");
+                    return target;
+                }
                 target.PreviousWindow = Interop.GetForegroundWindow();
                 target.FailureReason = Loc.T("Окно Codex не найдено однозначно", "Codex window is not unique", "Вікно Codex не знайдено однозначно");
                 bool ambiguous;
@@ -758,6 +829,7 @@ namespace CodexTray
                     }
                     if (stable < 4) return target;
                     target.RouteChanged = !previousRouteMatches;
+                    target.RouteTransitionProven = target.RouteChanged;
                 }
                 else Thread.Sleep(350); // allow a persisted draft's debounced metadata to settle
                 target.FailureReason = Loc.T("Маршрут выбранного чата не подтверждён", "Selected chat route is not verified", "Маршрут вибраного чату не підтверджено");
@@ -848,7 +920,7 @@ namespace CodexTray
 
         internal static bool Verify(DraftTarget target, DraftState expectedState)
         {
-            if (target == null || expectedState == DraftState.Unknown || target.State != expectedState) return false;
+            if (target == null || expectedState == DraftState.Unknown || target.State != expectedState || (target.RequiresRouteTransition && !target.RouteTransitionProven)) return false;
             bool route, stored;
             AutomationElement button;
             return ReadState(target, out route, out stored, false) && route && Composer(target, stored, out button) == expectedState &&
@@ -858,7 +930,7 @@ namespace CodexTray
 
         internal static QueueSubmission TryInvoke(DraftTarget target, Func<Action, bool> authorize, Action<string> log)
         {
-            if (target == null || authorize == null || target.State != DraftState.Occupied) return QueueSubmission.NotSubmitted;
+            if (target == null || authorize == null || target.State != DraftState.Occupied || (target.RequiresRouteTransition && !target.RouteTransitionProven)) return QueueSubmission.NotSubmitted;
             bool attempted = false, returned = false;
             try
             {
