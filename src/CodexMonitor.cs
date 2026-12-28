@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -10,6 +12,11 @@ using System.Web.Script.Serialization;
 
 namespace CodexTray
 {
+    // NotSubmitted means no queue process was launched; Accepted also needs an actual
+    // thread receipt. Once a launch was attempted, a timeout or nonzero exit is uncertain.
+    public enum QueueSubmission { NotSubmitted, Accepted, Uncertain }
+    public enum RunningStopResult { NotActive, NotBlocked, Suppressed, Requested, Unconfirmed }
+
     public enum ThreadStateKind
     {
         Idle = 0,
@@ -18,7 +25,8 @@ namespace CodexTray
         LongLimit = 3,
         Completed = 4,
         Aborted = 5,
-        OldLimit = 6
+        OldLimit = 6,
+        ReadyAfterLimit = 7
     }
 
     public sealed class ThreadInfo
@@ -43,6 +51,24 @@ namespace CodexTray
     public sealed class CodexSnapshot
     {
         public bool HasRateLimits { get; set; }
+        public bool HasPrimaryQuota { get; set; }
+        public bool HasSecondaryQuota { get; set; }
+        // Only a live account/rateLimits/read response may authorize a dispatch.
+        public long? QuotaObservedEpoch { get; set; }
+        public bool? OrdinaryUsageAllowed { get; set; }
+        public bool? SpendControlReached { get; set; }
+        public bool? HasCredits { get; set; }
+        public bool? UnlimitedCredits { get; set; }
+        public decimal? CreditBalance { get; set; }
+        public bool WorkspaceSpendBlocked { get; set; }
+        public bool OrdinaryPermissionMalformed { get; set; }
+        public bool ReportedRateLimitReached { get; set; }
+        public double? LivePrimaryUsed { get; set; }
+        public double? LiveSecondaryUsed { get; set; }
+        public long? LivePrimaryReset { get; set; }
+        public long? LiveSecondaryReset { get; set; }
+        public long? ObservedResetWindowEpoch { get; set; }
+        public long? ObservedResetAtEpoch { get; set; }
         public double Used5hPct { get; set; }
         public long? Reset5hEpoch { get; set; }
         public double UsedWeeklyPct { get; set; }
@@ -55,6 +81,12 @@ namespace CodexTray
         public string ActiveCodexHome { get; set; }
         public string EmptyReason { get; set; } // "", "no_folder", "no_sessions", "no_limits"
         public List<ThreadInfo> Threads { get; set; }
+        // Observed local top-level chat tokens, not a division of account quota.
+        public List<ChatUsageRow> ChatUsageRows { get; set; }
+        public long TotalObservedTokens { get; set; }
+        public bool ChatUsagePartial { get; set; }
+        public long? ChatUsageStartEpoch { get; set; }
+        public long? ChatUsageEndEpoch { get; set; }
         public float[] Remaining5hHistory { get; set; }
         public float[] Used5hHistory { get; set; }
         public DateTime UpdatedUtc { get; set; }
@@ -62,6 +94,8 @@ namespace CodexTray
         public CodexSnapshot()
         {
             Threads = new List<ThreadInfo>();
+            ChatUsageRows = new List<ChatUsageRow>();
+            ChatUsagePartial = true;
             Remaining5hHistory = new float[0];
             Used5hHistory = new float[0];
             UpdatedUtc = DateTime.UtcNow;
@@ -108,13 +142,19 @@ namespace CodexTray
             public long? Reset7d;
             public string PlanType;
             public DateTime? LastRlTs;
+            public long? LastCumulativeTokens;
+            public long? LastTokenEventEpoch;
+            public List<ChatUsageSample> Usage = new List<ChatUsageSample>();
+            public Dictionary<string, long> SeenTokenEvents = new Dictionary<string, long>(StringComparer.Ordinal);
         }
 
         private sealed class MetaCacheEntry
         {
             public string Id;
             public string Cwd;
+            public bool IsInteractive;
             public bool IsSubagent;
+            public bool IsNoninteractive;
         }
 
         private readonly string _defaultCodexHome;
@@ -369,6 +409,9 @@ namespace CodexTray
             CodexSnapshot snap = new CodexSnapshot();
             long now = NowEpoch();
 
+            // Age out the observed history even for rollouts that are no longer in the recent list.
+            foreach (RolloutCacheEntry cached in _rolloutCache.Values) PruneTokenUsage(cached, now);
+
             string cfgHome = (cfg != null && cfg.CodexHomePath != null) ? cfg.CodexHomePath.Trim() : "";
             double rescanSec = _cachedFiles.Count == 0 ? 15.0 : 30.0;
             if (forceRescanFiles || _lastConfiguredHome != cfgHome ||
@@ -396,12 +439,17 @@ namespace CodexTray
             double? freshUsed7 = null;
             long? freshReset7 = null;
             string freshPlan = null;
+            var usageSamples = new List<ChatUsageSample>();
+            var usageThreads = new List<ThreadInfo>();
+            var usageSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var visibleSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             for (int i = 0; i < _cachedFiles.Count; i++)
             {
                 FileInfo fi = _cachedFiles[i];
                 string path = fi.FullName;
 
+                if (snap.Threads.Count >= 20 && fi.LastWriteTimeUtc < DateTime.UtcNow.AddHours(-30)) continue;
                 MetaCacheEntry meta = GetMeta(path);
                 bool needRl = i < 12;
                 if (meta.IsSubagent && !needRl) continue;
@@ -470,13 +518,40 @@ namespace CodexTray
                 ti.LastUserMsgTs = entry.LastUserMsgTs;
                 ti.ErrorMessage = entry.LastCompleteErrMsg;
 
-                snap.Threads.Add(ti);
-                if (snap.Threads.Count >= 20) break;
+                if (meta.IsInteractive && snap.Threads.Count < 20 && visibleSeen.Add(ti.Id)) snap.Threads.Add(ti);
+                if (usageSeen.Add(ti.Id))
+                {
+                    string usageTitle;
+                    if (!_cachedNames.TryGetValue(ti.Id, out usageTitle) || string.IsNullOrWhiteSpace(usageTitle))
+                        usageTitle = (string.IsNullOrEmpty(ti.Project) ? "Chat" : ti.Project) + " · " + ti.Id.Substring(0, Math.Min(8, ti.Id.Length));
+                    if (meta.IsNoninteractive) usageTitle = "CLI · " + usageTitle;
+                    usageThreads.Add(new ThreadInfo { Id = ti.Id, Title = usageTitle, Project = ti.Project });
+                    foreach (ChatUsageSample sample in entry.Usage)
+                    {
+                        sample.ThreadId = ti.Id;
+                        usageSamples.Add(sample);
+                    }
+                }
+            }
+
+            var titleCounts = new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
+            foreach (ThreadInfo ti in snap.Threads)
+            {
+                int count;
+                titleCounts.TryGetValue(ti.Title ?? "", out count);
+                titleCounts[ti.Title ?? ""] = count + 1;
+            }
+            foreach (ThreadInfo ti in snap.Threads)
+            {
+                if (titleCounts[ti.Title ?? ""] > 1)
+                    ti.Title += " · " + ti.Id.Substring(0, Math.Min(8, ti.Id.Length));
             }
 
             if (freshUsed5.HasValue || freshUsed7.HasValue)
             {
                 snap.HasRateLimits = true;
+                snap.HasPrimaryQuota = freshUsed5.HasValue;
+                snap.HasSecondaryQuota = freshUsed7.HasValue;
                 snap.Used5hPct = freshUsed5.HasValue ? freshUsed5.Value : 0;
                 snap.Reset5hEpoch = freshReset5;
                 snap.UsedWeeklyPct = freshUsed7.HasValue ? freshUsed7.Value : 0;
@@ -491,6 +566,14 @@ namespace CodexTray
             long? selLimitReset = null;
             bool freshLimit5hHit = false;
 
+            // Live account windows are authoritative for display and eligibility; stale transcript
+            // percentages must not replace a freshly observed server reset.
+            if (!string.IsNullOrEmpty(snap.ActiveCodexHome))
+            {
+                bool watchRunning = cfg.AutoEnabled && !cfg.AllowCredits && snap.Threads.Exists(delegate(ThreadInfo t) { return t.InProgress && selected.Contains(t.Id); });
+                ReadCachedSpendPermission(snap,now,watchRunning);
+            }
+
             for (int i = 0; i < snap.Threads.Count; i++)
             {
                 ThreadInfo ti = snap.Threads[i];
@@ -502,8 +585,13 @@ namespace CodexTray
                 bool staleLimit = ti.HitLimit && !matchesCurrentWindow &&
                                   compUtc.HasValue && (DateTime.UtcNow - compUtc.Value).TotalHours >= 10.0;
                 bool isLong = snap.WeeklyBlocked || (ti.HitLimit && !staleLimit && eff.HasValue && (eff.Value - now) > 6 * 3600);
+                bool recovered = HasRecoveredLimit(ti,snap,NowEpoch());
 
                 if (ti.InProgress) ti.State = ThreadStateKind.Working;
+                else if (recovered && (!staleLimit || (ti.RetryEpoch.HasValue &&
+                    ((ti.RetryEpoch.Value <= now && now - ti.RetryEpoch.Value <= 6 * 3600) ||
+                    (snap.ObservedResetWindowEpoch.HasValue && Math.Abs((double)ti.RetryEpoch.Value - snap.ObservedResetWindowEpoch.Value) <= 600)))))
+                    ti.State = ThreadStateKind.ReadyAfterLimit;
                 else if (staleLimit) ti.State = ThreadStateKind.OldLimit;
                 else if (isLong) ti.State = ThreadStateKind.LongLimit;
                 else if (ti.HitLimit) ti.State = ThreadStateKind.Limit5h;
@@ -532,7 +620,7 @@ namespace CodexTray
                 }
             }
 
-            if (freshLimit5hHit && snap.HasRateLimits && snap.Used5hPct < 100.0)
+            if (freshLimit5hHit && !snap.LivePrimaryUsed.HasValue && snap.HasRateLimits && snap.Used5hPct < 100.0)
                 snap.Used5hPct = 100.0;
 
             if (snap.HasRateLimits)
@@ -551,12 +639,27 @@ namespace CodexTray
                 }
             }
 
+            // Local calendar day, independent of the server's quota windows. Offset transitions
+            // are resolved independently for each midnight instead of assuming a 24-hour day.
+            long usageStart, usageEnd;
+            GetLocalDayUsageWindow(now,TimeZoneInfo.Local,out usageStart,out usageEnd);
+            snap.ChatUsageStartEpoch = usageStart;
+            snap.ChatUsageEndEpoch = usageEnd;
+            snap.ChatUsageRows = ChatUsage.Calculate(usageSamples, usageStart, usageEnd, usageThreads);
+            foreach (ChatUsageRow row in snap.ChatUsageRows)
+            {
+                if (row.Tokens > long.MaxValue - snap.TotalObservedTokens) { snap.TotalObservedTokens = long.MaxValue; break; }
+                snap.TotalObservedTokens += row.Tokens;
+            }
+
             snap.Remaining5hHistory = _remHistory.ToArray();
             snap.Used5hHistory = _usedHistory.ToArray();
 
             snap.EffectiveResetEpoch = selLimitReset.HasValue ? selLimitReset : snap.Reset5hEpoch;
             if (!snap.HasRateLimits)
                 snap.EmptyReason = _cachedFiles.Count == 0 ? (_anySessionsDirFound ? "no_sessions" : "no_folder") : "no_limits";
+            // Refresh independently from transcript windows. A timer passing or a
+            // percentage falling isn't proof that included usage has been restored.
             return snap;
         }
 
@@ -569,6 +672,21 @@ namespace CodexTray
             if (retry.HasValue) return retry.Value;
             if (reset5.HasValue) return reset5.Value;
             return null;
+        }
+
+        // Historical error information survives recovery for the auto scheduler. The UI can
+        // display readiness from verified current quota and an actually elapsed old retry time,
+        // including after Tray restarts when no in-memory observed-reset event is available.
+        internal static bool HasRecoveredLimit(ThreadInfo ti, CodexSnapshot snap, long now)
+        {
+            if (ti == null || snap == null || !ti.HitLimit || ti.InProgress || snap.WeeklyBlocked ||
+                !CanAttemptWithoutCredits(snap,now)) return false;
+            if (ti.RetryEpoch.HasValue && ti.RetryEpoch.Value > 0 && ti.RetryEpoch.Value <= now) return true;
+            if (!snap.ObservedResetWindowEpoch.HasValue || !snap.ObservedResetAtEpoch.HasValue || snap.ObservedResetAtEpoch.Value > now ||
+                now - snap.ObservedResetAtEpoch.Value > 6 * 3600) return false;
+            if (ti.RetryEpoch.HasValue && Math.Abs((double)ti.RetryEpoch.Value - snap.ObservedResetWindowEpoch.Value) <= 600) return true;
+            DateTime? ended = ParseIsoUtc(ti.LastCompleteTs);
+            return ended.HasValue && (long)(ended.Value - new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc)).TotalSeconds <= snap.ObservedResetAtEpoch.Value;
         }
 
         public ThreadInfo RefreshSingleThread(ThreadInfo ti)
@@ -710,7 +828,7 @@ namespace CodexTray
                     if (!string.IsNullOrEmpty(first))
                     {
                         Dictionary<string, object> obj = _ser.Deserialize<Dictionary<string, object>>(first);
-                        if (obj != null && obj.ContainsKey("payload"))
+                        if (string.Equals(Val(obj, "type") as string, "session_meta", StringComparison.Ordinal))
                         {
                             Dictionary<string, object> pl = obj["payload"] as Dictionary<string, object>;
                             if (pl != null)
@@ -719,11 +837,17 @@ namespace CodexTray
                                     entry.Id = Convert.ToString(pl["id"]);
                                 if (pl.ContainsKey("cwd") && pl["cwd"] != null)
                                     entry.Cwd = Convert.ToString(pl["cwd"]);
+                                string source = Val(pl, "source") as string;
+                                entry.IsNoninteractive = string.Equals(source, "exec", StringComparison.OrdinalIgnoreCase);
                                 if (pl.ContainsKey("source") && pl["source"] is Dictionary<string, object>)
                                 {
                                     Dictionary<string, object> src = (Dictionary<string, object>)pl["source"];
                                     if (src.ContainsKey("subagent")) entry.IsSubagent = true;
                                 }
+                                // An explicit session id and recognized interactive source are required.
+                                // A UUID inferred from a filename supports statistics, not automatic sending.
+                                Guid id;
+                                entry.IsInteractive = Guid.TryParse(entry.Id, out id) && IsInteractiveSource(source);
                             }
                         }
                     }
@@ -731,8 +855,24 @@ namespace CodexTray
             }
             catch { }
 
-            _metaCache[path] = entry;
+            // An empty/partially written/unrecognized header must be retried on later scans.
+            // Otherwise a rollout first seen while being created could be misclassified forever.
+            Guid metaId;
+            if (Guid.TryParse(entry.Id, out metaId) && (entry.IsInteractive || entry.IsSubagent || entry.IsNoninteractive))
+                _metaCache[path] = entry;
             return entry;
+        }
+
+        private static bool IsInteractiveSource(string source)
+        {
+            switch ((source ?? "").ToLowerInvariant())
+            {
+                case "cli": case "vscode": case "desktop": case "app-server":
+                case "app_server": case "appserver": case "work":
+                    return true;
+                default:
+                    return false;
+            }
         }
 
         private static bool ContainsBytes(byte[] hay, int start, int len, byte[] needle)
@@ -758,6 +898,7 @@ namespace CodexTray
         private static readonly byte[] K_COMPLETE = Encoding.ASCII.GetBytes("\"task_complete\"");
         private static readonly byte[] K_ABORTED = Encoding.ASCII.GetBytes("\"turn_aborted\"");
         private static readonly byte[] K_USERMSG = Encoding.ASCII.GetBytes("\"user_message\"");
+        private static readonly byte[] K_TOKENS = Encoding.ASCII.GetBytes("\"token_count\"");
         private static readonly byte[] K_RATELIM = Encoding.ASCII.GetBytes("\"rate_limits\"");
 
         private RolloutCacheEntry UpdateRolloutCache(string path, bool forceCheck, DateTime fallbackUtc)
@@ -817,6 +958,7 @@ namespace CodexTray
                                              ContainsBytes(buf, segStart, segLen, K_COMPLETE) ||
                                              ContainsBytes(buf, segStart, segLen, K_ABORTED) ||
                                              ContainsBytes(buf, segStart, segLen, K_USERMSG) ||
+                                             ContainsBytes(buf, segStart, segLen, K_TOKENS) ||
                                              ContainsBytes(buf, segStart, segLen, K_RATELIM)))
                                         {
                                             ProcessEventLine(Encoding.UTF8.GetString(buf, segStart, segLen), entry, fallbackUtc);
@@ -832,6 +974,7 @@ namespace CodexTray
                                              ContainsBytes(lb, 0, lLen, K_COMPLETE) ||
                                              ContainsBytes(lb, 0, lLen, K_ABORTED) ||
                                              ContainsBytes(lb, 0, lLen, K_USERMSG) ||
+                                             ContainsBytes(lb, 0, lLen, K_TOKENS) ||
                                              ContainsBytes(lb, 0, lLen, K_RATELIM)))
                                         {
                                             ProcessEventLine(Encoding.UTF8.GetString(lb, 0, lLen), entry, fallbackUtc);
@@ -870,6 +1013,91 @@ namespace CodexTray
             return entry;
         }
 
+        private static long? ValidTokens(object value)
+        {
+            long result;
+            if (value == null || !long.TryParse(Convert.ToString(value,CultureInfo.InvariantCulture),
+                NumberStyles.None,CultureInfo.InvariantCulture,out result)) return null;
+            return result >= 0 ? (long?)result : null;
+        }
+
+        private static void PruneTokenUsage(RolloutCacheEntry entry, long now)
+        {
+            long oldest = now - 108000;
+            entry.Usage.RemoveAll(delegate(ChatUsageSample sample) { return sample.UtcEpoch < oldest; });
+            var expired = new List<string>();
+            foreach (KeyValuePair<string, long> seen in entry.SeenTokenEvents)
+                if (seen.Value < oldest) expired.Add(seen.Key);
+            foreach (string key in expired) entry.SeenTokenEvents.Remove(key);
+        }
+
+        private static long LocalBoundaryEpoch(DateTime day, TimeZoneInfo zone)
+        {
+            DateTime boundary = DateTime.SpecifyKind(day.Date,DateTimeKind.Unspecified);
+            // Some zones change offset at midnight. Use the first valid instant on that date.
+            while (zone.IsInvalidTime(boundary)) boundary = boundary.AddMinutes(1);
+            DateTime utc;
+            if (zone.IsAmbiguousTime(boundary))
+            {
+                TimeSpan[] offsets = zone.GetAmbiguousTimeOffsets(boundary);
+                utc = new DateTimeOffset(boundary, offsets[0] > offsets[1] ? offsets[0] : offsets[1]).UtcDateTime;
+            }
+            else utc = TimeZoneInfo.ConvertTimeToUtc(boundary,zone);
+            return (long)(utc - new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc)).TotalSeconds;
+        }
+
+        internal static void GetLocalDayUsageWindow(long now, TimeZoneInfo zone, out long start, out long end)
+        {
+            DateTime utc = new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc).AddSeconds(now);
+            DateTime day = TimeZoneInfo.ConvertTimeFromUtc(utc,zone).Date;
+            start = LocalBoundaryEpoch(day,zone);
+            end = Math.Min(now + 1,LocalBoundaryEpoch(day.AddDays(1),zone));
+        }
+
+        private static void RecordTokenUsage(RolloutCacheEntry entry, Dictionary<string,object> payload, string ts, string line)
+        {
+            var info = Val(payload,"info") as Dictionary<string,object>;
+            var total = Val(info,"total_token_usage") as Dictionary<string,object>;
+            var last = Val(info,"last_token_usage") as Dictionary<string,object>;
+            long? current = ValidTokens(Val(total,"total_tokens"));
+            long? delta = ValidTokens(Val(last,"total_tokens"));
+            if (!current.HasValue) return;
+            DateTime? time = ParseIsoUtc(ts);
+            long now = NowEpoch();
+            long? epoch = time.HasValue ? (long?)((long)(time.Value - new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc)).TotalSeconds) : null;
+            string eventId = null;
+            if (epoch.HasValue)
+            {
+                if (epoch.Value > now + 1) return;
+                // Old records encountered during initial scanning still establish a baseline.
+                // Once recent records have been read, a stale replay must not roll it back.
+                if (epoch.Value < now - 108000 && entry.LastTokenEventEpoch.GetValueOrDefault() >= now - 108000) return;
+                if (epoch.Value >= now - 108000 && !string.IsNullOrEmpty(line))
+                {
+                    // Fingerprint the entire token event (including original timestamp and all counters),
+                    // not its rounded timestamp or count alone. Only exact replays share this identity.
+                    using (var sha = SHA256.Create())
+                        eventId = Convert.ToBase64String(sha.ComputeHash(Encoding.UTF8.GetBytes(line.TrimEnd('\r'))));
+                    if (entry.SeenTokenEvents.ContainsKey(eventId)) return;
+                    entry.SeenTokenEvents.Add(eventId, epoch.Value);
+                }
+                if (!entry.LastTokenEventEpoch.HasValue || epoch.Value > entry.LastTokenEventEpoch.Value)
+                    entry.LastTokenEventEpoch = epoch.Value;
+            }
+            long? previous = entry.LastCumulativeTokens;
+            entry.LastCumulativeTokens = current;
+            // Codex can emit the same aggregate snapshot more than once.
+            // No progress means no new usage; rollback is an ambiguous reset,
+            // so establish a new baseline without counting it.
+            if (previous.HasValue && current.Value <= previous.Value) return;
+            long maxDelta = previous.HasValue ? current.Value - previous.Value : current.Value;
+            // A skipped record can make the cumulative gap larger than last usage.
+            // Never distribute that gap over an invented timestamp.
+            if (!delta.HasValue || delta.Value <= 0 || delta.Value > maxDelta) return;
+            if (!epoch.HasValue || epoch.Value < now - 108000) return;
+            entry.Usage.Add(new ChatUsageSample { UtcEpoch = epoch.Value, Tokens = delta.Value, EventId = eventId });
+        }
+
         private void ProcessEventLine(string line, RolloutCacheEntry entry, DateTime fallbackUtc)
         {
             try
@@ -881,6 +1109,9 @@ namespace CodexTray
                 if (!obj.ContainsKey("payload")) return;
                 Dictionary<string, object> pl = obj["payload"] as Dictionary<string, object>;
                 if (pl == null) return;
+
+                if (type == "event_msg" && Convert.ToString(Val(pl,"type")) == "token_count")
+                    RecordTokenUsage(entry, pl, ts, line);
 
                 if (pl.ContainsKey("rate_limits") && pl["rate_limits"] is Dictionary<string, object>)
                 {
@@ -993,6 +1224,522 @@ namespace CodexTray
             catch { return null; }
         }
 
+        private CodexSnapshot _cachedSpend;
+        private long _nextSpendRead;
+        private string _spendHome;
+        private bool _spendWatchRunning;
+        private long _nextBoundarySpendRead;
+        private long? _observedQuotaResetWindow;
+        private long? _observedQuotaResetAt;
+        private static readonly object ExeLock = new object();
+        private static string _verifiedBundledExe;
+        private static long _retryExeAt;
+
+        private static string ResolveQueueExe()
+        {
+            lock (ExeLock)
+            {
+                if (!string.IsNullOrEmpty(_verifiedBundledExe) && File.Exists(_verifiedBundledExe)) return _verifiedBundledExe;
+                if (NowEpoch() < _retryExeAt) return null;
+                _retryExeAt = NowEpoch() + 30;
+                return _verifiedBundledExe = FindBundledCodexExe();
+            }
+        }
+
+        private static object Val(Dictionary<string,object> d, string k)
+        {
+            object v;
+            return d != null && d.TryGetValue(k, out v) ? v : null;
+        }
+
+        private static bool? Flag(Dictionary<string,object> d, string k)
+        {
+            object v = Val(d,k);
+            return v is bool ? (bool?)v : null;
+        }
+
+        private static decimal? Amount(object value)
+        {
+            decimal result;
+            return value != null && decimal.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture),
+                NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out result) && result >= 0 ? (decimal?)result : null;
+        }
+
+        private static void ReadLiveWindow(Dictionary<string,object> bucket,string name,out double? used,out long? reset)
+        {
+            var window = Val(bucket,name) as Dictionary<string,object>;
+            decimal? percent = Amount(Val(window,"usedPercent"));
+            long epoch;
+            used = percent.HasValue && percent.Value <= 100 ? (double?)percent.Value : null;
+            reset = long.TryParse(Convert.ToString(Val(window,"resetsAt"),CultureInfo.InvariantCulture),out epoch) && epoch > 0 ? (long?)epoch : null;
+        }
+
+        private static void ApplyLiveQuotaDisplay(CodexSnapshot snap)
+        {
+            if (!snap.LivePrimaryUsed.HasValue && !snap.LiveSecondaryUsed.HasValue) return;
+            snap.HasRateLimits = true;
+            snap.HasPrimaryQuota = snap.LivePrimaryUsed.HasValue;
+            snap.HasSecondaryQuota = snap.LiveSecondaryUsed.HasValue;
+            snap.Used5hPct = snap.LivePrimaryUsed ?? 0;
+            snap.UsedWeeklyPct = snap.LiveSecondaryUsed ?? 0;
+            snap.Reset5hEpoch = snap.LivePrimaryReset;
+            snap.ResetWeeklyEpoch = snap.LiveSecondaryReset;
+            snap.WeeklyBlocked = snap.LiveSecondaryUsed >= 100;
+        }
+
+        // Do not infer backend ordinaryUsageAllowed from quotas. Live windows support only the narrow
+        // no-paid-balance eligibility fallback; explicit denial always wins.
+        public static bool ApplySpendResponse(CodexSnapshot snap, Dictionary<string,object> result, long observedEpoch)
+        {
+            if (snap == null) return false;
+            snap.QuotaObservedEpoch = null;
+            snap.OrdinaryUsageAllowed = null;
+            snap.SpendControlReached = null;
+            snap.HasCredits = null;
+            snap.UnlimitedCredits = null;
+            snap.CreditBalance = null;
+            snap.WorkspaceSpendBlocked = false;
+            snap.OrdinaryPermissionMalformed = false;
+            snap.ReportedRateLimitReached = false;
+            snap.LivePrimaryUsed = snap.LiveSecondaryUsed = null;
+            snap.LivePrimaryReset = snap.LiveSecondaryReset = null;
+            if (result == null || observedEpoch <= 0) return false;
+            var bucket = Val(result, "rateLimits") as Dictionary<string, object>;
+            var buckets = Val(result, "rateLimitsByLimitId") as Dictionary<string, object>;
+            // Use the ordinary Codex bucket, not a feature-specific metered alias.
+            var codex = Val(buckets, "codex") as Dictionary<string, object>;
+            if (codex != null) bucket = codex;
+            if (bucket == null) return false;
+            string limitId = Val(bucket,"limitId") as string;
+            if (!string.IsNullOrEmpty(limitId) && !string.Equals(limitId,"codex",StringComparison.OrdinalIgnoreCase)) return false;
+            snap.OrdinaryUsageAllowed = Flag(result, "ordinaryUsageAllowed");
+            object ordinary = Val(result,"ordinaryUsageAllowed");
+            snap.OrdinaryPermissionMalformed = ordinary != null && !(ordinary is bool);
+            snap.SpendControlReached = Flag(bucket, "spendControlReached");
+            var credits = Val(bucket,"credits") as Dictionary<string,object>;
+            snap.HasCredits = Flag(credits, "hasCredits");
+            snap.UnlimitedCredits = Flag(credits, "unlimited");
+            snap.CreditBalance = Amount(Val(credits,"balance"));
+            string reached = Val(bucket,"rateLimitReachedType") as string;
+            snap.ReportedRateLimitReached = !string.IsNullOrEmpty(reached);
+            if (!string.IsNullOrEmpty(reached) && reached != "rate_limit_reached")
+                snap.WorkspaceSpendBlocked = true;
+            var individual = Val(bucket,"individualLimit") as Dictionary<string,object>;
+            if (individual != null)
+            {
+                string limit = Convert.ToString(Val(individual,"limit"), CultureInfo.InvariantCulture);
+                decimal? cap = Amount(limit), used = Amount(Val(individual,"used"));
+                if (limit != "unlimited" && (!cap.HasValue || !used.HasValue || used.Value >= cap.Value))
+                    snap.WorkspaceSpendBlocked = true;
+            }
+            double? primary,secondary; long? primaryReset,secondaryReset;
+            ReadLiveWindow(bucket,"primary",out primary,out primaryReset);
+            ReadLiveWindow(bucket,"secondary",out secondary,out secondaryReset);
+            snap.LivePrimaryUsed = primary; snap.LiveSecondaryUsed = secondary;
+            snap.LivePrimaryReset = primaryReset; snap.LiveSecondaryReset = secondaryReset;
+            ApplyLiveQuotaDisplay(snap);
+            snap.QuotaObservedEpoch = observedEpoch;
+            return snap.OrdinaryUsageAllowed.HasValue || CanAttemptWithoutCredits(snap,observedEpoch) || IsOrdinaryUsageBlocked(snap,observedEpoch);
+        }
+
+        private static bool Fresh(CodexSnapshot snap, long now)
+        {
+            return snap != null && snap.QuotaObservedEpoch.HasValue &&
+                snap.QuotaObservedEpoch.Value <= now && now - snap.QuotaObservedEpoch.Value <= 90;
+        }
+
+        public static bool IsOrdinaryUsageBlocked(CodexSnapshot snap, long now)
+        {
+            if (!Fresh(snap,now) || snap.OrdinaryPermissionMalformed || snap.OrdinaryUsageAllowed == true) return false;
+            if (snap.OrdinaryUsageAllowed == false) return true;
+            // With explicit opt-out, a live ordinary window at exactly the quota ceiling is
+            // a known exhausted window, not a guessed timer or a claim that credits were spent.
+            return (snap.LivePrimaryUsed == 100 && snap.LivePrimaryReset.HasValue && snap.LivePrimaryReset > now) ||
+                   (snap.LiveSecondaryUsed == 100 && snap.LiveSecondaryReset.HasValue && snap.LiveSecondaryReset > now);
+        }
+
+        public static bool CanAttemptWithoutCredits(CodexSnapshot snap,long now)
+        {
+            if (!Fresh(snap,now) || snap.WorkspaceSpendBlocked || snap.SpendControlReached == true) return false;
+            if (snap.OrdinaryUsageAllowed == true) return true;
+            return snap.OrdinaryUsageAllowed == null && !snap.OrdinaryPermissionMalformed && !snap.ReportedRateLimitReached &&
+                snap.HasCredits == false && snap.UnlimitedCredits == false && snap.CreditBalance == 0 &&
+                snap.LivePrimaryUsed.HasValue && snap.LivePrimaryUsed.Value < 100 && snap.LiveSecondaryUsed.HasValue && snap.LiveSecondaryUsed.Value < 100 &&
+                snap.LivePrimaryReset.HasValue && snap.LivePrimaryReset.Value > now && snap.LiveSecondaryReset.HasValue && snap.LiveSecondaryReset.Value > now;
+        }
+
+        public static bool CanUseCreditsNow(CodexSnapshot snap, long now)
+        {
+            return Fresh(snap,now) && snap.OrdinaryUsageAllowed == false &&
+                !snap.WorkspaceSpendBlocked && snap.SpendControlReached == false &&
+                snap.HasCredits == true && (snap.UnlimitedCredits == true || snap.CreditBalance > 0);
+        }
+
+        public static bool CanDispatch(CodexSnapshot snap, bool allowCredits, long now)
+        {
+            if (!Fresh(snap,now) || snap.WorkspaceSpendBlocked || snap.SpendControlReached == true) return false;
+            return CanAttemptWithoutCredits(snap,now) || (allowCredits && CanUseCreditsNow(snap,now));
+        }
+
+        private static void CopySpend(CodexSnapshot to, CodexSnapshot from)
+        {
+            to.QuotaObservedEpoch = from.QuotaObservedEpoch;
+            to.OrdinaryUsageAllowed = from.OrdinaryUsageAllowed;
+            to.SpendControlReached = from.SpendControlReached;
+            to.HasCredits = from.HasCredits;
+            to.UnlimitedCredits = from.UnlimitedCredits;
+            to.CreditBalance = from.CreditBalance;
+            to.WorkspaceSpendBlocked = from.WorkspaceSpendBlocked;
+            to.OrdinaryPermissionMalformed = from.OrdinaryPermissionMalformed;
+            to.ReportedRateLimitReached = from.ReportedRateLimitReached;
+            to.LivePrimaryUsed = from.LivePrimaryUsed; to.LiveSecondaryUsed = from.LiveSecondaryUsed;
+            to.LivePrimaryReset = from.LivePrimaryReset; to.LiveSecondaryReset = from.LiveSecondaryReset;
+            ApplyLiveQuotaDisplay(to);
+        }
+
+        internal static bool IsLiveReset(long? previousWindow,double? previousUsed,long? currentWindow,double? currentUsed,long now)
+        {
+            return previousWindow.HasValue && previousWindow.Value > 0 && currentWindow.HasValue &&
+                currentWindow.Value > previousWindow.Value && currentWindow.Value > now && previousUsed.HasValue &&
+                currentUsed.HasValue && currentUsed.Value < previousUsed.Value && currentUsed.Value < 100;
+        }
+
+        private void ReadCachedSpendPermission(CodexSnapshot snap, long now, bool watchRunning)
+        {
+            bool homeChanged = _spendHome != snap.ActiveCodexHome;
+            if (homeChanged) { _observedQuotaResetWindow = null; _observedQuotaResetAt = null; }
+            bool boundary = _cachedSpend != null && now >= _nextBoundarySpendRead &&
+                ((_cachedSpend.LivePrimaryReset.HasValue && _cachedSpend.LivePrimaryReset <= now && _cachedSpend.QuotaObservedEpoch < _cachedSpend.LivePrimaryReset) ||
+                 (_cachedSpend.LiveSecondaryReset.HasValue && _cachedSpend.LiveSecondaryReset <= now && _cachedSpend.QuotaObservedEpoch < _cachedSpend.LiveSecondaryReset));
+            if (_cachedSpend == null || now >= _nextSpendRead || homeChanged || boundary || (watchRunning && !_spendWatchRunning))
+            {
+                // Compare a new live window to the last known identity. On startup the latest
+                // transcript is merely prior evidence, never authority for the new quota.
+                long? old5 = (!homeChanged && _cachedSpend != null ? _cachedSpend.LivePrimaryReset : null) ?? snap.Reset5hEpoch;
+                long? old7 = (!homeChanged && _cachedSpend != null ? _cachedSpend.LiveSecondaryReset : null) ?? snap.ResetWeeklyEpoch;
+                double? used5 = (!homeChanged && _cachedSpend != null ? _cachedSpend.LivePrimaryUsed : null) ?? (snap.HasPrimaryQuota ? (double?)snap.Used5hPct : null);
+                double? used7 = (!homeChanged && _cachedSpend != null ? _cachedSpend.LiveSecondaryUsed : null) ?? (snap.HasSecondaryQuota ? (double?)snap.UsedWeeklyPct : null);
+                _spendHome = snap.ActiveCodexHome;
+                _nextSpendRead = now + (watchRunning ? 10 : 15);
+                _nextBoundarySpendRead = now + 10;
+                _cachedSpend = new CodexSnapshot { ActiveCodexHome = snap.ActiveCodexHome };
+                RefreshSpendPermission(_cachedSpend);
+                long observed = NowEpoch();
+                if (CanAttemptWithoutCredits(_cachedSpend,observed))
+                {
+                    bool reset5 = IsLiveReset(old5,used5,_cachedSpend.LivePrimaryReset,_cachedSpend.LivePrimaryUsed,observed);
+                    bool reset7 = IsLiveReset(old7,used7,_cachedSpend.LiveSecondaryReset,_cachedSpend.LiveSecondaryUsed,observed);
+                    long? identity = reset7 && (used7 >= 99.9 || !reset5) ? old7 : reset5 ? old5 : null;
+                    if (identity.HasValue && identity != _observedQuotaResetWindow)
+                    {
+                        _observedQuotaResetWindow = identity;
+                        _observedQuotaResetAt = observed;
+                    }
+                }
+            }
+            _spendWatchRunning = watchRunning;
+            CopySpend(snap,_cachedSpend);
+            if (_observedQuotaResetAt.HasValue && now - _observedQuotaResetAt.Value <= 6 * 3600)
+            {
+                snap.ObservedResetWindowEpoch = _observedQuotaResetWindow;
+                snap.ObservedResetAtEpoch = _observedQuotaResetAt;
+            }
+        }
+
+        public static bool RefreshSpendPermission(CodexSnapshot snap)
+        {
+            return RefreshSpendPermission(snap, null);
+        }
+
+        public static bool RefreshSpendPermission(CodexSnapshot snap, ThreadInfo ti)
+        {
+            if (snap == null) return false;
+            ApplySpendResponse(snap,null,0);
+            string home = ti == null ? snap.ActiveCodexHome : ThreadHome(ti);
+            if (string.IsNullOrEmpty(home) || !Directory.Exists(home)) return false;
+            string exe = ResolveQueueExe();
+            if (string.IsNullOrEmpty(exe)) return false;
+            Guid id = Guid.Empty;
+            if (ti != null && !Guid.TryParse(ti.Id,out id)) return false;
+
+            // Use this signed installation's supported stdio endpoint, with the same profile
+            // and selected thread's provider as queue. The desktop need not expose a daemon socket.
+            // No session creation, purchases, login, reset-credit redemption or live turn.
+            var psi = new ProcessStartInfo(exe,"app-server --stdio");
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            psi.EnvironmentVariables["CODEX_HOME"] = home;
+            psi.RedirectStandardInput = true;
+            psi.RedirectStandardOutput = true;
+            psi.RedirectStandardError = true;
+            using (var proc = new Process())
+            using (var done = new ManualResetEvent(false))
+            {
+                proc.StartInfo = psi;
+                Dictionary<string,object> response = null;
+                bool initialized = false;
+                bool accountFallback = false;
+                bool sameHome = ti != null && !string.IsNullOrEmpty(snap.ActiveCodexHome) &&
+                    string.Equals(Path.GetFullPath(home).TrimEnd('\\'),Path.GetFullPath(snap.ActiveCodexHome).TrimEnd('\\'),StringComparison.OrdinalIgnoreCase);
+                proc.EnableRaisingEvents = true;
+                var ser = new JavaScriptSerializer { MaxJsonLength = 256 * 1024 };
+                proc.ErrorDataReceived += delegate { };
+                proc.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e)
+                {
+                    try
+                    {
+                        if (e.Data == null) { done.Set(); return; }
+                        if (e.Data.Length > 256 * 1024) return;
+                        var obj = ser.DeserializeObject(e.Data) as Dictionary<string,object>;
+                        object rid = Val(obj,"id");
+                        if (!(rid is int) && !(rid is long)) return;
+                        int responseId = Convert.ToInt32(rid, CultureInfo.InvariantCulture);
+                        if (responseId == 1 && !initialized)
+                        {
+                            if (Val(obj,"result") == null) { done.Set(); return; }
+                            initialized = true;
+                            proc.StandardInput.WriteLine("{\"method\":\"initialized\"}");
+                            string target = ti == null ? "" : ",\"threadId\":\"" + id.ToString() + "\"";
+                            proc.StandardInput.WriteLine("{\"id\":2,\"method\":\"account/rateLimits/read\",\"params\":{\"excludeResetCreditDetails\":true" + target + "}}");
+                            proc.StandardInput.Flush();
+                        }
+                        else if (responseId == 2 && initialized)
+                        {
+                            response = Val(obj,"result") as Dictionary<string,object>;
+                            // A newly started stdio server can read an on-disk thread but cannot
+                            // resolve its targeted quota until the thread is loaded. Only this
+                            // exact error permits a metadata-only identity check, never denial.
+                            if (response == null && sameHome && IsMissingTargetQuotaThread(obj,id))
+                            {
+                                proc.StandardInput.WriteLine("{\"id\":3,\"method\":\"thread/read\",\"params\":{\"threadId\":\"" + id.ToString() + "\",\"includeTurns\":false}}");
+                                proc.StandardInput.Flush();
+                            }
+                            else done.Set();
+                        }
+                        else if (responseId == 3 && initialized)
+                        {
+                            if (!IsVerifiedOpenAiQuotaThread(id,Val(obj,"result") as Dictionary<string,object>)) { done.Set(); return; }
+                            accountFallback = true;
+                            proc.StandardInput.WriteLine("{\"id\":4,\"method\":\"account/rateLimits/read\",\"params\":{\"excludeResetCreditDetails\":true}}");
+                            proc.StandardInput.Flush();
+                        }
+                        else if (responseId == 4 && accountFallback)
+                        {
+                            response = Val(obj,"result") as Dictionary<string,object>;
+                            done.Set();
+                        }
+                    }
+                    catch { try { done.Set(); } catch { } }
+                };
+                try
+                {
+                    if (!proc.Start()) return false;
+                    proc.BeginErrorReadLine();
+                    proc.BeginOutputReadLine();
+                    proc.StandardInput.WriteLine("{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"codextray\",\"title\":null,\"version\":\"1\"},\"capabilities\":null}}");
+                    proc.StandardInput.Flush();
+                    if (!done.WaitOne(6500)) return false;
+                    long observed = NowEpoch();
+                    bool parsed = ApplySpendResponse(snap,response,observed);
+                    if (accountFallback && !CanUseVerifiedAccountQuota(snap,observed))
+                    {
+                        ApplySpendResponse(snap,null,0);
+                        return false;
+                    }
+                    return parsed;
+                }
+                catch { return false; }
+                finally
+                {
+                    try { proc.StandardInput.Close(); } catch { }
+                    try { if (!proc.WaitForExit(250)) proc.Kill(); } catch { }
+                }
+            }
+        }
+
+        private static Dictionary<string, object> VerifiedInteractiveThread(string threadId, Dictionary<string, object> threadRead)
+        {
+            var thread = Val(threadRead, "thread") as Dictionary<string, object>;
+            Guid expected, actual;
+            if (!Guid.TryParse(threadId, out expected) || !Guid.TryParse(Val(thread, "id") as string, out actual) ||
+                expected != actual || !IsInteractiveSource(Val(thread, "source") as string) || Flag(thread, "ephemeral") != false ||
+                Val(thread, "parentThreadId") != null || Val(thread, "agentNickname") != null || Val(thread, "agentRole") != null)
+                return null;
+            return thread;
+        }
+
+        internal static bool IsMissingTargetQuotaThread(Dictionary<string,object> reply, Guid id)
+        {
+            var error = Val(reply,"error") as Dictionary<string,object>;
+            return Convert.ToString(Val(error,"code"),CultureInfo.InvariantCulture) == "-32600" &&
+                string.Equals(Val(error,"message") as string,"thread not found: " + id.ToString(),StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static bool IsVerifiedOpenAiQuotaThread(Guid id, Dictionary<string,object> result)
+        {
+            var thread = VerifiedInteractiveThread(id.ToString(),result);
+            return thread != null && string.Equals(Val(thread,"modelProvider") as string,"openai",StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static bool CanUseVerifiedAccountQuota(CodexSnapshot snap,long now)
+        {
+            // Account-wide fallback is ordinary quota only, with explicitly zero paid balance.
+            return CanAttemptWithoutCredits(snap,now) && !snap.ReportedRateLimitReached &&
+                snap.HasCredits == false && snap.UnlimitedCredits == false && snap.CreditBalance == 0;
+        }
+
+        // The latest limited turn page must identify the active turn on this exact interactive thread.
+        // Never infer a cancellable turn from a log timestamp, thread title, parent or child session.
+        internal static string GetVerifiedRunningTurn(string threadId, Dictionary<string, object> threadRead,
+                                                      Dictionary<string, object> turnsList)
+        {
+            var thread = VerifiedInteractiveThread(threadId, threadRead);
+            if (thread == null || Val(Val(thread, "status") as Dictionary<string, object>, "type") as string != "active") return null;
+            var data = Val(turnsList, "data") as System.Collections.IList;
+            if (data == null || data.Count != 1) return null;
+            var turn = data[0] as Dictionary<string, object>;
+            string id = Val(turn, "id") as string;
+            Guid turnId;
+            return Guid.TryParse(id, out turnId) && Val(turn, "status") as string == "inProgress" && Val(turn, "completedAt") == null
+                ? turnId.ToString() : null;
+        }
+
+        private static void WriteProxyLine(Process proxy, string request)
+        {
+            proxy.StandardInput.WriteLine(request);
+            proxy.StandardInput.Flush();
+        }
+
+        private static Dictionary<string, object> WaitProxyResult(BlockingCollection<Dictionary<string, object>> replies, int id, int timeoutMs)
+        {
+            var clock = Stopwatch.StartNew();
+            while (clock.ElapsedMilliseconds < timeoutMs)
+            {
+                Dictionary<string, object> reply;
+                if (!replies.TryTake(out reply, Math.Max(0, timeoutMs - (int)clock.ElapsedMilliseconds))) return null;
+                object rid = Val(reply, "id");
+                if ((rid is int || rid is long) && Convert.ToInt64(rid, CultureInfo.InvariantCulture) == id)
+                    return Val(reply, "result") as Dictionary<string, object>;
+            }
+            return null;
+        }
+
+        // All requests use one supported proxy to the already-running daemon for the selected thread's home.
+        // The callback must recheck the user's current settings before writing the exact interruption.
+        // This is a best-effort turn stop; the daemon response acknowledges the request, not a billing cap.
+        public static RunningStopResult TryInterruptRunningThread(ThreadInfo ti, Func<string, CodexSnapshot, Action, bool> sendAuthorized)
+        {
+            Guid threadId;
+            if (ti == null || sendAuthorized == null || !Guid.TryParse(ti.Id, out threadId)) return RunningStopResult.Unconfirmed;
+            try
+            {
+                string exe = ResolveQueueExe(), home = ThreadHome(ti);
+                if (string.IsNullOrEmpty(exe) || string.IsNullOrEmpty(home) || !Directory.Exists(home)) return RunningStopResult.Unconfirmed;
+                var psi = new ProcessStartInfo(exe, "app-server proxy") {
+                    UseShellExecute = false, CreateNoWindow = true,
+                    RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
+                };
+                psi.EnvironmentVariables["CODEX_HOME"] = home;
+                using (var replies = new BlockingCollection<Dictionary<string, object>>(16))
+                using (var proxy = new Process { StartInfo = psi })
+                {
+                    var ser = new JavaScriptSerializer { MaxJsonLength = 256 * 1024 };
+                    proxy.ErrorDataReceived += delegate { };
+                    proxy.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e)
+                    {
+                        try
+                        {
+                            if (e.Data == null) { replies.CompleteAdding(); return; }
+                            if (e.Data.Length > ser.MaxJsonLength) return;
+                            var reply = ser.DeserializeObject(e.Data) as Dictionary<string, object>;
+                            object rid = Val(reply, "id");
+                            if (rid is int || rid is long) replies.TryAdd(reply);
+                        }
+                        catch { }
+                    };
+                    try
+                    {
+                        if (!proxy.Start()) return RunningStopResult.Unconfirmed;
+                        proxy.BeginOutputReadLine(); proxy.BeginErrorReadLine();
+                        WriteProxyLine(proxy,"{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"codextray\",\"title\":null,\"version\":\"1\"},\"capabilities\":null}}");
+                        if (WaitProxyResult(replies,1,3000) == null) return RunningStopResult.Unconfirmed;
+                        WriteProxyLine(proxy,"{\"method\":\"initialized\"}");
+                        string target = threadId.ToString();
+                        WriteProxyLine(proxy,"{\"id\":2,\"method\":\"thread/read\",\"params\":{\"threadId\":\"" + target + "\",\"includeTurns\":false}}");
+                        var read = WaitProxyResult(replies,2,3000);
+                        var thread = VerifiedInteractiveThread(target,read);
+                        if (thread == null) return RunningStopResult.Unconfirmed;
+                        string status = Val(Val(thread,"status") as Dictionary<string,object>,"type") as string;
+                        if (status != "active") return status == "idle" ? RunningStopResult.NotActive : RunningStopResult.Unconfirmed;
+                        // Verify this thread's provider against the active daemon, not a different local app-server.
+                        WriteProxyLine(proxy,"{\"id\":3,\"method\":\"account/rateLimits/read\",\"params\":{\"excludeResetCreditDetails\":true,\"threadId\":\"" + target + "\"}}");
+                        var spend = new CodexSnapshot();
+                        if (!ApplySpendResponse(spend,WaitProxyResult(replies,3,6500),NowEpoch())) return RunningStopResult.Unconfirmed;
+                        if (!IsOrdinaryUsageBlocked(spend,NowEpoch())) return RunningStopResult.NotBlocked;
+                        WriteProxyLine(proxy,"{\"id\":4,\"method\":\"thread/turns/list\",\"params\":{\"threadId\":\"" + target + "\",\"limit\":1,\"sortDirection\":\"desc\",\"itemsView\":\"notLoaded\"}}");
+                        string turn = GetVerifiedRunningTurn(target,read,WaitProxyResult(replies,4,3000));
+                        if (turn == null) return RunningStopResult.Unconfirmed;
+                        // The immutable turn id prevents an interrupt from targeting a newer turn even if
+                        // this one finishes during the final local authorization check.
+                        if (!sendAuthorized(turn,spend,delegate {
+                            WriteProxyLine(proxy,"{\"id\":5,\"method\":\"turn/interrupt\",\"params\":{\"threadId\":\"" + target + "\",\"turnId\":\"" + turn + "\"}}");
+                        })) return RunningStopResult.Suppressed;
+                        return WaitProxyResult(replies,5,3000) != null ? RunningStopResult.Requested : RunningStopResult.Unconfirmed;
+                    }
+                    finally
+                    {
+                        try { proxy.StandardInput.Close(); } catch { }
+                        // Only the disposable proxy launched here may be terminated if its stdio won't close;
+                        // never stop the daemon or kill a user's Codex process to cancel a turn.
+                        try { if (!proxy.WaitForExit(300)) proxy.Kill(); } catch { }
+                    }
+                }
+            }
+            catch { return RunningStopResult.Unconfirmed; }
+        }
+
+        public static bool HasNewUserMessage(ThreadInfo ti, long fromOffset, string text)
+        {
+            if (ti == null || string.IsNullOrEmpty(ti.FilePath) || fromOffset < 0 || string.IsNullOrEmpty(text)) return false;
+            string expected = text.Replace("\r\n","\n");
+            try
+            {
+                using (var fs = new FileStream(ti.FilePath,FileMode.Open,FileAccess.Read,FileShare.ReadWrite | FileShare.Delete))
+                {
+                    if (fromOffset > fs.Length || fs.Length - fromOffset > 16L * 1024L * 1024L) return false;
+                    fs.Position = fromOffset;
+                    if (fromOffset > 0)
+                    {
+                        fs.Position--;
+                        if (fs.ReadByte() != 10)
+                        {
+                            // The old final record was incomplete. Its eventual text is not
+                            // evidence that this attempt appended a NEW user message.
+                            int b;
+                            do { b = fs.ReadByte(); } while (b != 10 && b >= 0);
+                        }
+                    }
+                    var ser = new JavaScriptSerializer { MaxJsonLength = 2 * 1024 * 1024 };
+                    using (var reader = new StreamReader(fs,new UTF8Encoding(false,true)))
+                    {
+                        string line;
+                        while ((line = reader.ReadLine()) != null)
+                        {
+                            if (line.Length > ser.MaxJsonLength || line.IndexOf("user_message",StringComparison.Ordinal) < 0) continue;
+                            Dictionary<string,object> record;
+                            try { record = ser.DeserializeObject(line) as Dictionary<string,object>; } catch { continue; }
+                            var payload = Val(record,"payload") as Dictionary<string,object>;
+                            if (Val(record,"type") as string != "event_msg" || Val(payload,"type") as string != "user_message") continue;
+                            string body = Val(payload,"message") as string;
+                            if (body != null && body.Replace("\r\n","\n") == expected) return true;
+                        }
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
         public static string FindBundledCodexExe()
         {
             try
@@ -1004,8 +1751,14 @@ namespace CodexTray
                 psi.CreateNoWindow = true;
                 using (Process p = Process.Start(psi))
                 {
-                    string outStr = p.StandardOutput.ReadToEnd().Trim();
-                    p.WaitForExit(6000);
+                    string outStr = "";
+                    p.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e)
+                    {
+                        if (!string.IsNullOrWhiteSpace(e.Data) && e.Data.Length < 4096) outStr = e.Data.Trim();
+                    };
+                    p.BeginOutputReadLine();
+                    if (!p.WaitForExit(6000)) { try { p.Kill(); } catch { } return null; }
+                    p.WaitForExit(); // Drain the pending output event after the process has exited.
                     if (!string.IsNullOrEmpty(outStr))
                     {
                         string exe = Path.Combine(outStr, "app", "resources", "codex.exe");
@@ -1029,144 +1782,144 @@ namespace CodexTray
             catch { return false; }
         }
 
-        public static bool SendViaUi(ThreadInfo ti, AppConfig cfg, string message, Action<string> log, CodexMonitor monitor, ThreadInfo before)
+        public static QueueSubmission SendViaUi(ThreadInfo ti, AppConfig cfg, string message, Action<string> log,
+                                                 CodexMonitor monitor, ThreadInfo before, Func<ProcessStartInfo, Process> startAuthorized)
         {
-            IntPtr prevFg = Interop.GetForegroundWindow();
-            Interop.POINT oldCursor;
-            bool hasCursor = Interop.GetCursorPos(out oldCursor);
-
-            IntPtr existingHwnd = Interop.FindCodexDesktopWindow();
-            bool wasClosed = (existingHwnd == IntPtr.Zero);
-            bool wasMinimized = (!wasClosed && Interop.IsIconic(existingHwnd));
-            IntPtr hwnd = IntPtr.Zero;
-
-            try
-            {
-                if (!OpenThreadDeepLink(ti.Id))
-                {
-                    if (log != null) log(Loc.T("codex:// не открылся", "codex:// failed"));
-                }
-
-                long waitDeadline = NowEpoch() + (wasClosed ? 25 : 8);
-                if (wasClosed && log != null)
-                    log(Loc.T("Codex закрыт — тихо запускаю…", "Codex closed — launching quietly…"));
-
-                while (NowEpoch() < waitDeadline)
-                {
-                    Thread.Sleep(wasClosed ? 800 : 450);
-                    hwnd = Interop.FindCodexDesktopWindow();
-                    if (hwnd != IntPtr.Zero) break;
-                }
-
-                if (hwnd == IntPtr.Zero)
-                {
-                    if (log != null) log(Loc.T("Окно Codex не открылось за 25с", "Codex window did not open in 25s"));
-                    return false;
-                }
-
-                // Short settle so Chromium renders the target thread before pasting
-                Thread.Sleep(wasClosed ? 3600 : (wasMinimized ? 900 : 1100));
-
-                if (!Interop.FocusWindow(hwnd))
-                {
-                    if (log != null) log(Loc.T("Нет фокуса на Codex — отмена", "Failed to focus Codex — cancelled"));
-                    return false;
-                }
-                Interop.RECT r;
-                Interop.GetWindowRect(hwnd, out r);
-                if (r.Width < 300 || r.Height < 300)
-                {
-                    if (log != null) log(Loc.T("Неверный размер окна Codex — отмена", "Invalid Codex window size — cancelled"));
-                    return false;
-                }
-                int x, y;
-                Interop.DetectComposerPoint(hwnd, out x, out y);
-                Interop.ClickScreen(x, y);
-                Thread.Sleep(220);
-                if (Interop.GetForegroundWindow() != hwnd)
-                {
-                    if (log != null) log(Loc.T("Фокус ушёл с Codex — отмена", "Focus lost — cancelled"));
-                    return false;
-                }
-
-                // Safe Enter-first flow: never clicks the bottom-right button (where Codex puts Voice Chat when empty!).
-                // If a draft/screenshots are already in the composer, Enter sends them untouched without duplicating text.
-                if (monitor != null && before != null)
-                {
-                    Interop.SendEnterOnly(hwnd);
-                    string prevStarted = before.LastStartedTs;
-                    string prevUserMsg = before.LastUserMsgTs;
-                    for (int k = 0; k < 8; k++)
-                    {
-                        Thread.Sleep(500);
-                        ThreadInfo after = monitor.RefreshSingleThread(ti);
-                        bool gotStarted = !string.IsNullOrEmpty(after.LastStartedTs) && after.LastStartedTs != prevStarted;
-                        bool gotUserMsg = !string.IsNullOrEmpty(after.LastUserMsgTs) && after.LastUserMsgTs != prevUserMsg;
-                        if (gotStarted || gotUserMsg)
-                        {
-                            if (log != null) log(Loc.T("✔ Черновик отправлен без дублирования", "✔ Draft sent without duplicating text"));
-                            Thread.Sleep(250);
-                            return true;
-                        }
-                    }
-                    if (Interop.GetForegroundWindow() != hwnd)
-                    {
-                        if (log != null) log(Loc.T("Фокус ушёл с Codex — отмена", "Focus lost — cancelled"));
-                        return false;
-                    }
-                }
-
-                bool sent = Interop.SendPasteAndEnter(message, hwnd);
-                // Brief flush so Chromium submits the message before we minimize Codex back
-                if (sent) Thread.Sleep(350);
-                return sent;
-            }
-            finally
-            {
-                // Always restore user cursor, minimize Codex back if it was minimized/closed, and restore active window
-                if (hasCursor)
-                    Interop.SetCursorPos(oldCursor.X, oldCursor.Y);
-                if (hwnd != IntPtr.Zero && (wasMinimized || wasClosed))
-                    Interop.ShowWindow(hwnd, Interop.SW_MINIMIZE);
-                if (prevFg != IntPtr.Zero && prevFg != hwnd && Interop.IsWindow(prevFg))
-                    Interop.SetForegroundWindow(prevFg);
-            }
+            // Legacy "ui" profiles keep working without focusing the user's window,
+            // submitting their draft, or trusting a timing-dependent deep link.
+            return SendViaCli(null, ti, message, log, startAuthorized);
         }
 
-        public static bool SendViaCli(string codexExe, ThreadInfo ti, string message, Action<string> log)
+        private static string QuoteArg(string value)
         {
+            // Inverse CommandLineToArgvW quoting, including trailing backslashes.
+            value = value ?? "";
+            StringBuilder output = new StringBuilder();
+            output.Append((char)34);
+            int slashes = 0;
+            foreach (char ch in value)
+            {
+                if (ch == (char)92) { slashes++; continue; }
+                if (ch == (char)34) output.Append((char)92, slashes * 2 + 1);
+                else output.Append((char)92, slashes);
+                slashes = 0;
+                output.Append(ch);
+            }
+            output.Append((char)92, slashes * 2);
+            return output.Append((char)34).ToString();
+        }
+
+        private static string ThreadHome(ThreadInfo ti)
+        {
+            if (ti == null || string.IsNullOrEmpty(ti.FilePath)) return null;
+            DirectoryInfo dir = new FileInfo(ti.FilePath).Directory;
+            while (dir != null)
+            {
+                if (dir.Name.Equals("sessions", StringComparison.OrdinalIgnoreCase) ||
+                    dir.Name.Equals("archived_sessions", StringComparison.OrdinalIgnoreCase))
+                    return dir.Parent == null ? null : dir.Parent.FullName;
+                dir = dir.Parent;
+            }
+            return null;
+        }
+
+        public static bool IsQueueAvailable(ThreadInfo ti)
+        {
+            return IsQueueAvailable(ti,ResolveQueueExe());
+        }
+
+        private static bool IsQueueAvailable(ThreadInfo ti, string exe)
+        {
+            Guid id;
+            if (ti == null || !Guid.TryParse(ti.Id,out id) || string.IsNullOrEmpty(exe) || !File.Exists(exe))
+                return false;
+            try
+            {
+                string home = ThreadHome(ti);
+                if (string.IsNullOrEmpty(home) || !Directory.Exists(home)) return false;
+                var psi = new ProcessStartInfo(exe,"app-server daemon version");
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.EnvironmentVariables["CODEX_HOME"] = home;
+                psi.RedirectStandardOutput = true;
+                psi.RedirectStandardError = true;
+                using (Process proc = Process.Start(psi))
+                {
+                    if (proc == null) return false;
+                    proc.OutputDataReceived += delegate { };
+                    proc.ErrorDataReceived += delegate { };
+                    proc.BeginOutputReadLine();
+                    proc.BeginErrorReadLine();
+                    if (!proc.WaitForExit(3500)) { try { proc.Kill(); } catch { } return false; }
+                    return proc.ExitCode == 0;
+                }
+            }
+            catch { return false; }
+        }
+
+        // Windows command lines are limited to 32,767 UTF-16 code units, including quotes.
+        // Keep enough headroom for the executable path and flags; never truncate a draft.
+        public static bool IsQueueMessageLengthValid(ThreadInfo ti, string message)
+        {
+            if (ti == null || string.IsNullOrEmpty(message)) return false;
+            return QuoteArg(message).Length + QuoteArg(ti.Cwd).Length < 30000;
+        }
+        public static QueueSubmission SendViaCli(string codexExe, ThreadInfo ti, string message, Action<string> log,
+                                                  Func<ProcessStartInfo, Process> startAuthorized)
+        {
+            if (startAuthorized == null) return QueueSubmission.NotSubmitted;
             if (string.IsNullOrEmpty(codexExe) || !File.Exists(codexExe))
             {
-                codexExe = FindBundledCodexExe();
+                codexExe = ResolveQueueExe();
                 if (string.IsNullOrEmpty(codexExe))
                 {
                     if (log != null) log(Loc.T("Не найден codex.exe", "codex.exe not found"));
-                    return false;
+                    return QueueSubmission.NotSubmitted;
                 }
             }
-            string args = "queue --thread \"" + ti.Id + "\" --message \"" + message.Replace("\"", "\\\"") + "\" --resume";
+            Guid id;
+            if (ti == null || !Guid.TryParse(ti.Id, out id) || string.IsNullOrWhiteSpace(message)) return QueueSubmission.NotSubmitted;
+            if (!IsQueueAvailable(ti,codexExe))
+            {
+                if (log != null) log(Loc.T("Локальный сервер Codex недоступен. Команда запуска: codex app-server daemon start",
+                                          "Local Codex server unavailable. Start it with: codex app-server daemon start"));
+                return QueueSubmission.NotSubmitted;
+            }
+            string args = "queue --thread " + QuoteArg(id.ToString()) + " --message=" + QuoteArg(message) + " --resume";
             if (!string.IsNullOrEmpty(ti.Cwd) && Directory.Exists(ti.Cwd))
-                args += " -C \"" + ti.Cwd + "\"";
+                args += " -C " + QuoteArg(ti.Cwd);
+            bool launchMayHaveStarted = false;
             try
             {
                 ProcessStartInfo psi = new ProcessStartInfo(codexExe, args);
+                string home = ThreadHome(ti);
+                if (!string.IsNullOrEmpty(home)) psi.EnvironmentVariables["CODEX_HOME"] = home;
                 psi.RedirectStandardOutput = true;
                 psi.RedirectStandardError = true;
                 psi.UseShellExecute = false;
                 psi.CreateNoWindow = true;
-                using (Process p = Process.Start(psi))
+                // This is the last operation before launch. The caller must atomically
+                // recheck current consent, selection and draft, and start the process only
+                // if those checks pass. Null means known refusal, not failed transport.
+                launchMayHaveStarted = true;
+                using (Process p = startAuthorized(psi))
                 {
-                    if (!p.WaitForExit(25000)) { try { p.Kill(); } catch { } return false; }
-                    if (p.ExitCode == 0) return true;
-                    string err = (p.StandardError.ReadToEnd() + " " + p.StandardOutput.ReadToEnd()).Trim();
-                    if (log != null && err.Length > 0) log("CLI: " + (err.Length > 70 ? err.Substring(0, 70) : err));
-                    return false;
+                    if (p == null) return QueueSubmission.NotSubmitted;
+                    // Drain both streams without retaining transcript text or arbitrary diagnostics.
+                    p.OutputDataReceived += delegate { };
+                    p.ErrorDataReceived += delegate { };
+                    p.BeginOutputReadLine();
+                    p.BeginErrorReadLine();
+                    if (!p.WaitForExit(25000)) { try { p.Kill(); } catch { } return QueueSubmission.Uncertain; }
+                    if (p.ExitCode == 0) return QueueSubmission.Accepted;
+                    if (log != null) log("CLI: " + p.ExitCode.ToString(CultureInfo.InvariantCulture));
+                    return QueueSubmission.Uncertain;
                 }
             }
             catch (Exception ex)
             {
                 if (log != null) log("CLI: " + ex.Message);
-                return false;
+                return launchMayHaveStarted ? QueueSubmission.Uncertain : QueueSubmission.NotSubmitted;
             }
         }
     }

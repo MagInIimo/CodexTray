@@ -1,42 +1,498 @@
-using System;
+﻿using System;
+using System.Collections.Generic;
 using System.Globalization;
 
 namespace CodexTray
 {
     public static class Loc
     {
+        private static readonly string[] Languages = { "en", "ru", "uk", "es", "pt-br", "de", "fr" };
         private static string _mode = "auto";
-        private static bool _isRu = DetectSystemRussian();
-
-        public static bool IsRu { get { return _isRu; } }
+        private static volatile string _language = DetectSystemLanguage();
         public static string Mode { get { return _mode; } }
+        public static string LanguageCode { get { return _language; } }
+        public static bool IsRu { get { return _language == "ru"; } }
+        public static string[] SupportedLanguages { get { return (string[])Languages.Clone(); } }
+
+        public static string GetLanguageName(string code)
+        {
+            switch ((code ?? "auto").ToLowerInvariant())
+            {
+                case "en": return "English";
+                case "ru": return "Русский";
+                case "uk": return "Українська";
+                case "es": return "Español";
+                case "pt-br": case "pt": return "Português (Brasil)";
+                case "de": return "Deutsch";
+                case "fr": return "Français";
+                default: return T("Авто (Windows)", "Auto (Windows)", "Авто (Windows)");
+            }
+        }
 
         public static void SetLanguage(string mode)
         {
-            string m = (mode ?? "auto").ToLowerInvariant();
-            if (m != "ru" && m != "en") m = "auto";
-            _mode = m;
-            if (m == "ru") _isRu = true;
-            else if (m == "en") _isRu = false;
-            else _isRu = DetectSystemRussian();
+            string m = (mode ?? "auto").Trim().ToLowerInvariant();
+            if (m == "pt") m = "pt-br";
+            _mode = Array.IndexOf(Languages, m) >= 0 ? m : "auto";
+            _language = _mode == "auto" ? DetectSystemLanguage() : _mode;
         }
 
-        private static bool DetectSystemRussian()
+        private static string DetectSystemLanguage()
         {
-            try
-            {
-                string iso = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
-                return string.Equals(iso, "ru", StringComparison.OrdinalIgnoreCase);
-            }
-            catch
-            {
-                return false;
-            }
+            string iso = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+            if (iso == "pt") return "pt-br";
+            return Array.IndexOf(Languages, iso) >= 0 ? iso : "en";
+        }
+
+        private static string TranslateExtra(string en, string lang)
+        {
+            int index = lang == "es" ? 0 : lang == "pt-br" ? 1 : lang == "de" ? 2 : lang == "fr" ? 3 : -1;
+            string[] translated;
+            return index >= 0 && en != null && Extra.TryGetValue(en, out translated) ? translated[index] : en;
+        }
+
+        public static string T(string ru, string en, string uk)
+        {
+            string lang = _language;
+            return lang == "ru" ? ru : lang == "uk" ? uk : TranslateExtra(en, lang);
         }
 
         public static string T(string ru, string en)
         {
-            return _isRu ? ru : en;
+            string lang = _language;
+            if (lang == "ru") return ru;
+            string uk;
+            if (lang == "uk") return en != null && Ukrainian.TryGetValue(en, out uk) ? uk : en;
+            return TranslateExtra(en, lang);
         }
+
+        // English source keys for both T overloads; preserve placeholders and whitespace.
+        // Columns: Spanish, Brazilian Portuguese, German, French.
+        private static readonly Dictionary<string, string[]> Extra = new Dictionary<string, string[]>(StringComparer.Ordinal)
+        {
+            { "continue", new string[] { "continúa", "continue", "weiter", "continue" } },
+            { "", new string[] { "hasta ", "até ", "bis ", "jusqu’à " } },
+            { " characters", new string[] { " caracteres", " caracteres", " Zeichen", " caractères" } },
+            { " · Auto off", new string[] { " · Auto desactivado", " · Auto desativado", " · Auto aus", " · Auto désactivé" } },
+            { " · Auto on", new string[] { " · Auto activado", " · Auto ativado", " · Auto an", " · Auto activé" } },
+            { " · continuations use credits", new string[] { " · continuaciones usan créditos", " · continuações usam créditos", " · Fortsetzungen nutzen Credits", " · reprises avec crédits" } },
+            { " · quota unverified", new string[] { " · cuota sin verificar", " · cota não verificada", " · Kontingent ungeprüft", " · quota non vérifié" } },
+            { " · waiting for reset", new string[] { " · esperando reinicio", " · aguardando reinício", " · warte auf Reset", " · en attente du reset" } },
+            { "\nCredits allowed", new string[] { "\nCréditos permitidos", "\nCréditos permitidos", "\nCredits erlaubt", "\nCrédits autorisés" } },
+            { "\nCredits off", new string[] { "\nCréditos desactivados", "\nCréditos desativados", "\nCredits aus", "\nCrédits désactivés" } },
+            { "0m", new string[] { "0 min", "0 min", "0 Min.", "0 min" } },
+            { "1 row", new string[] { "1 fila", "1 linha", "1 Zeile", "1 ligne" } },
+            { "1 second", new string[] { "1 segundo", "1 segundo", "1 Sekunde", "1 seconde" } },
+            { "2 rows", new string[] { "2 filas", "2 linhas", "2 Zeilen", "2 lignes" } },
+            { "2 seconds", new string[] { "2 segundos", "2 segundos", "2 Sekunden", "2 secondes" } },
+            { "5 seconds", new string[] { "5 segundos", "5 segundos", "5 Sekunden", "5 secondes" } },
+            { "5-HOUR LIMIT", new string[] { "LÍMITE DE 5 H", "LIMITE DE 5 H", "5-STUNDEN-LIMIT", "LIMITE DE 5 H" } },
+            { "5h", new string[] { "5 h", "5 h", "5 Std.", "5 h" } },
+            { "5h ", new string[] { "5 h ", "5 h ", "5 Std. ", "5 h " } },
+            { "7d", new string[] { "7 d", "7 d", "7 Tg.", "7 j" } },
+            { "AUTO-CONTINUE", new string[] { "CONTINUACIÓN AUTO.", "CONTINUAÇÃO AUTO.", "AUTO-FORTSETZUNG", "REPRISE AUTO." } },
+            { "Already using the default “continue” prompt", new string[] { "Ya se usa el texto predeterminado «continúa»", "Já usa o texto padrão “continue”", "Standardtext „weiter“ wird bereits verwendet", "Le texte par défaut « continue » est déjà utilisé" } },
+            { "Auto (Windows)", new string[] { "Automático (Windows)", "Automático (Windows)", "Automatisch (Windows)", "Automatique (Windows)" } },
+            { "Auto after reset", new string[] { "Auto tras reinicio", "Auto após reinício", "Auto nach Reset", "Auto après reset" } },
+            { "Auto off", new string[] { "Auto desactivado", "Auto desativado", "Auto aus", "Auto désactivé" } },
+            { "Auto-continue", new string[] { "Continuación auto.", "Continuação auto.", "Auto-Fortsetzung", "Reprise auto." } },
+            { "Auto-continue off · limits stay live", new string[] { "Continuación desactivada · límites activos", "Continuação desativada · limites ativos", "Auto-Fortsetzung aus · Limits bleiben aktuell", "Reprise désactivée · limites à jour" } },
+            { "Auto-detect", new string[] { "Detección automática", "Detecção automática", "Automatisch erkennen", "Détection automatique" } },
+            { "Automatically send your message to checked chats once the 5-hour limit resets", new string[] { "Envío automático a chats marcados al reiniciarse el límite de 5 h", "Envio automático aos chats marcados ao reiniciar o limite de 5 h", "Nach Reset des 5-Stunden-Limits automatisch an ausgewählte Chats senden", "Envoyer automatiquement aux chats cochés au reset de la limite 5 h" } },
+            { "Automation", new string[] { "Automatización", "Automação", "Automatisierung", "Automatisation" } },
+            { "Autostart", new string[] { "Inicio automático", "Início automático", "Autostart", "Démarrage auto." } },
+            { "Background", new string[] { "Fondo", "Fundo", "Hintergrund", "Arrière-plan" } },
+            { "Balance and quota unverified", new string[] { "Saldo y cuota sin verificar", "Saldo e cota não verificados", "Guthaben und Kontingent ungeprüft", "Solde et quota non vérifiés" } },
+            { "CHATS", new string[] { "CHATS", "CHATS", "CHATS", "CHATS" } },
+            { "COLOR", new string[] { "COLOR", "COR", "FARBE", "COULEUR" } },
+            { "CONTINUATION PROMPT", new string[] { "TEXTO DE CONTINUACIÓN", "TEXTO DE CONTINUAÇÃO", "FORTSETZUNGSTEXT", "TEXTE DE REPRISE" } },
+            { "Cancel", new string[] { "Cancelar", "Cancelar", "Abbrechen", "Annuler" } },
+            { "Cannot verify receipt; no log: ", new string[] { "Recepción sin verificar; sin registro: ", "Recebimento não verificado; sem registro: ", "Empfang ungeprüft; kein Protokoll: ", "Réception non vérifiable ; pas de journal : " } },
+            { "Chat", new string[] { "Chat", "Chat", "Chat", "Chat" } },
+            { "Chat: ", new string[] { "Chat: ", "Chat: ", "Chat: ", "Chat : " } },
+            { "Check Codex logs every 1 second", new string[] { "Comprobar registros de Codex cada segundo", "Verificar logs do Codex a cada segundo", "Codex-Protokolle jede Sekunde prüfen", "Vérifier les journaux Codex chaque seconde" } },
+            { "Check Codex logs every 2 seconds (recommended)", new string[] { "Comprobar registros cada 2 s (recomendado)", "Verificar logs a cada 2 s (recomendado)", "Protokolle alle 2 s prüfen (empfohlen)", "Vérifier les journaux toutes les 2 s (recommandé)" } },
+            { "Check Codex logs every 5 seconds (lowest overhead)", new string[] { "Comprobar registros cada 5 s (menor consumo)", "Verificar logs a cada 5 s (menor consumo)", "Protokolle alle 5 s prüfen (geringste Last)", "Vérifier les journaux toutes les 5 s (charge minimale)" } },
+            { "Check selected chats and send to eligible ones. Credit restrictions still apply.", new string[] { "Comprobar chats seleccionados y enviar a los aptos. Se mantienen las restricciones de créditos.", "Verificar chats selecionados e enviar aos elegíveis. Restrições de crédito continuam valendo.", "Ausgewählte Chats prüfen und an geeignete senden. Credit-Beschränkungen gelten weiter.", "Vérifier les chats sélectionnés et envoyer aux éligibles. Les restrictions de crédits restent actives." } },
+            { "Choose Codex folder…", new string[] { "Elegir carpeta de Codex…", "Escolher pasta do Codex…", "Codex-Ordner wählen…", "Choisir le dossier Codex…" } },
+            { "Choose a chat", new string[] { "Elegir un chat", "Escolher um chat", "Chat auswählen", "Choisir un chat" } },
+            { "Choose manually…", new string[] { "Elegir manualmente…", "Escolher manualmente…", "Manuell auswählen…", "Choisir manuellement…" } },
+            { "Clear", new string[] { "Borrar", "Limpar", "Leeren", "Effacer" } },
+            { "Close CodexTray widget", new string[] { "Cerrar widget CodexTray", "Fechar widget CodexTray", "CodexTray-Widget schließen", "Fermer le widget CodexTray" } },
+            { "Codex data folder not found. If Codex is stored elsewhere (e.g. drive E:), pick it below.", new string[] { "No se encontró la carpeta de datos de Codex. Si está en otro lugar (por ejemplo, unidad E:), elígela abajo.", "Pasta de dados do Codex não encontrada. Se estiver em outro local (ex.: unidade E:), escolha abaixo.", "Codex-Datenordner nicht gefunden. Liegt er woanders (z. B. Laufwerk E:), unten auswählen.", "Dossier de données Codex introuvable. S’il est ailleurs (par ex. lecteur E:), choisissez-le ci-dessous." } },
+            { "Codex folder", new string[] { "Carpeta Codex", "Pasta Codex", "Codex-Ordner", "Dossier Codex" } },
+            { "Codex • Live", new string[] { "Codex • En vivo", "Codex • Ao vivo", "Codex • Live", "Codex • En direct" } },
+            { "Compact", new string[] { "Compacto", "Compacto", "Kompakt", "Compact" } },
+            { "Compact pill: 5h percent and reset time", new string[] { "Indicador compacto: porcentaje 5 h y reinicio", "Indicador compacto: percentual 5 h e reinício", "Kompakt: 5-Std.-Prozent und Resetzeit", "Indicateur compact : % 5 h et heure de reset" } },
+            { "Continuation prompt", new string[] { "Texto de continuación", "Texto de continuação", "Fortsetzungstext", "Texte de reprise" } },
+            { "Continue selected now", new string[] { "Continuar selección ahora", "Continuar seleção agora", "Ausgewählte jetzt fortsetzen", "Reprendre la sélection" } },
+            { "Copied ✓", new string[] { "Copiado ✓", "Copiado ✓", "Kopiert ✓", "Copié ✓" } },
+            { "Copy", new string[] { "Copiar", "Copiar", "Kopieren", "Copier" } },
+            { "Could not verify send: ", new string[] { "Envío sin verificar: ", "Envio não verificado: ", "Versand nicht verifiziert: ", "Envoi non vérifié : " } },
+            { "Credit balance unverified", new string[] { "Saldo de créditos sin verificar", "Saldo de créditos não verificado", "Credit-Guthaben ungeprüft", "Solde de crédits non vérifié" } },
+            { "Credit balance: ", new string[] { "Saldo de créditos: ", "Saldo de créditos: ", "Credit-Guthaben: ", "Solde de crédits : " } },
+            { "Credits", new string[] { "Créditos", "Créditos", "Credits", "Crédits" } },
+            { "Current monitoring status for selected Codex chats", new string[] { "Estado actual de chats Codex seleccionados", "Status atual dos chats Codex selecionados", "Aktueller Status ausgewählter Codex-Chats", "État actuel des chats Codex sélectionnés" } },
+            { "Custom", new string[] { "Personalizado", "Personalizado", "Benutzerdefiniert", "Personnalisé" } },
+            { "Custom color…", new string[] { "Color personalizado…", "Cor personalizada…", "Eigene Farbe…", "Couleur personnalisée…" } },
+            { "Customize pill background, color, opacity and border", new string[] { "Personalizar fondo, color, opacidad y borde del indicador", "Personalizar fundo, cor, opacidade e borda", "Hintergrund, Farbe, Deckkraft und Rahmen anpassen", "Personnaliser fond, couleur, opacité et bordure" } },
+            { "Dark", new string[] { "Oscuro", "Escuro", "Dunkel", "Sombre" } },
+            { "Default (4 px)", new string[] { "Predeterminado (4 px)", "Padrão (4 px)", "Standard (4 px)", "Par défaut (4 px)" } },
+            { "Delay after reset, sec", new string[] { "Espera tras reinicio, s", "Espera após reinício, s", "Wartezeit nach Reset, s", "Délai après reset, s" } },
+            { "Delivered, but settings could not be saved: ", new string[] { "Entregado, pero no se guardaron los ajustes: ", "Entregue, mas configurações não salvas: ", "Zugestellt, Einstellungen nicht gespeichert: ", "Livré, mais paramètres non enregistrés : " } },
+            { "Demo pet", new string[] { "Mascota de demostración", "Mascote de demonstração", "Demo-Begleiter", "Compagnon de démo" } },
+            { "Done", new string[] { "Listo", "Concluir", "Fertig", "Terminé" } },
+            { "Downloading update…", new string[] { "Descargando actualización…", "Baixando atualização…", "Update wird heruntergeladen…", "Téléchargement de la mise à jour…" } },
+            { "Edit  ›", new string[] { "Editar  ›", "Editar  ›", "Bearbeiten  ›", "Modifier  ›" } },
+            { "Edit the shared text or a specific chat's text", new string[] { "Editar texto común o de un chat concreto", "Editar texto compartilhado ou de um chat específico", "Gemeinsamen oder individuellen Chattext bearbeiten", "Modifier le texte partagé ou celui d’un chat" } },
+            { "Enter inserts a newline", new string[] { "Enter inserta una línea nueva", "Enter insere nova linha", "Enter fügt eine neue Zeile ein", "Entrée insère une nouvelle ligne" } },
+            { "Exit", new string[] { "Salir", "Sair", "Beenden", "Quitter" } },
+            { "Extra buffer in seconds after reset so the limit is definitely cleared", new string[] { "Espera adicional en segundos tras reiniciar el límite", "Espera adicional em segundos após o reinício do limite", "Zusätzliche Wartezeit nach dem Reset in Sekunden", "Délai supplémentaire en secondes après le reset" } },
+            { "Folder found, but no chats yet. Send a message in Codex Desktop.", new string[] { "Carpeta encontrada, sin chats. Envía un mensaje en Codex Desktop.", "Pasta encontrada, mas sem chats. Envie mensagem no Codex Desktop.", "Ordner gefunden, aber keine Chats. Nachricht in Codex Desktop senden.", "Dossier trouvé, mais aucun chat. Envoyez un message dans Codex Desktop." } },
+            { "Glass", new string[] { "Cristal", "Vidro", "Glas", "Verre" } },
+            { "Hide in fullscreen", new string[] { "Ocultar en pantalla completa", "Ocultar em tela cheia", "Im Vollbild ausblenden", "Masquer en plein écran" } },
+            { "Language", new string[] { "Idioma", "Idioma", "Sprache", "Langue" } },
+            { "Launch at Windows login", new string[] { "Iniciar al entrar en Windows", "Iniciar ao entrar no Windows", "Bei Windows-Anmeldung starten", "Lancer à la connexion Windows" } },
+            { "Launch at startup", new string[] { "Iniciar al arrancar", "Iniciar automaticamente", "Beim Start ausführen", "Lancer au démarrage" } },
+            { "Layout", new string[] { "Diseño", "Layout", "Layout", "Disposition" } },
+            { "Light", new string[] { "Claro", "Claro", "Hell", "Clair" } },
+            { "Live", new string[] { "En vivo", "Ao vivo", "Live", "En direct" } },
+            { "Local Codex server unavailable. Start it with: codex app-server daemon start", new string[] { "Servidor local de Codex no disponible. Inícialo con: codex app-server daemon start", "Servidor local do Codex indisponível. Inicie com: codex app-server daemon start", "Lokaler Codex-Server nicht verfügbar. Starten mit: codex app-server daemon start", "Serveur Codex local indisponible. Démarrez-le avec : codex app-server daemon start" } },
+            { "Local logs", new string[] { "Registros locales", "Logs locais", "Lokale Protokolle", "Journaux locaux" } },
+            { "Manage  ›", new string[] { "Gestionar  ›", "Gerenciar  ›", "Verwalten  ›", "Gérer  ›" } },
+            { "Message is too long for the Codex command. Shorten it or split it into parts; your draft is kept.", new string[] { "Mensaje demasiado largo para el comando Codex. Acórtalo o divídelo; se conserva el borrador.", "Mensagem longa demais para o comando Codex. Encurte ou divida; o rascunho foi mantido.", "Nachricht zu lang für den Codex-Befehl. Kürze oder teile sie; der Entwurf bleibt erhalten.", "Message trop long pour la commande Codex. Raccourcissez-le ou divisez-le ; le brouillon est conservé." } },
+            { "Message scope", new string[] { "Ámbito del mensaje", "Escopo da mensagem", "Nachrichtenbereich", "Portée du message" } },
+            { "Mini", new string[] { "Mini", "Mini", "Mini", "Mini" } },
+            { "Move left (+6 px)", new string[] { "Mover a la izquierda (+6 px)", "Mover para esquerda (+6 px)", "Nach links (+6 px)", "Déplacer à gauche (+6 px)" } },
+            { "Move right (-6 px)", new string[] { "Mover a la derecha (-6 px)", "Mover para direita (-6 px)", "Nach rechts (-6 px)", "Déplacer à droite (-6 px)" } },
+            { "New version {0} available — click to download and install automatically", new string[] { "Nueva versión {0} disponible; clic para descargar e instalar", "Nova versão {0} disponível; clique para baixar e instalar", "Neue Version {0} verfügbar – klicken zum Herunterladen und Installieren", "Version {0} disponible — cliquer pour télécharger et installer" } },
+            { "Next message: ", new string[] { "Siguiente mensaje: ", "Próxima mensagem: ", "Nächste Nachricht: ", "Message suivant : " } },
+            { "No Codex chats found", new string[] { "No se encontraron chats de Codex", "Nenhum chat Codex encontrado", "Keine Codex-Chats gefunden", "Aucun chat Codex trouvé" } },
+            { "No active pet detected; Codex icon", new string[] { "Sin mascota activa; icono Codex", "Sem mascote ativo; ícone Codex", "Kein aktiver Begleiter; Codex-Symbol", "Aucun compagnon actif ; icône Codex" } },
+            { "No data", new string[] { "Sin datos", "Sem dados", "Keine Daten", "Aucune donnée" } },
+            { "No logs", new string[] { "Sin registros", "Sem logs", "Keine Protokolle", "Aucun journal" } },
+            { "No observed tokens in this window", new string[] { "Sin tokens observados en esta ventana", "Sem tokens observados nesta janela", "Keine beobachteten Tokens in diesem Zeitraum", "Aucun token observé sur cette période" } },
+            { "No prompt", new string[] { "Sin texto", "Sem texto", "Kein Text", "Aucun texte" } },
+            { "No receipt; will not automatically retry: ", new string[] { "Sin recepción; no se reintentará automáticamente: ", "Sem recebimento; não haverá nova tentativa automática: ", "Kein Empfang; kein automatischer Neuversuch: ", "Pas de confirmation ; aucun nouvel essai auto. : " } },
+            { "No recipients: select at least one chat.", new string[] { "Sin destinatarios: elige al menos un chat.", "Sem destinatários: selecione pelo menos um chat.", "Keine Empfänger: mindestens einen Chat wählen.", "Aucun destinataire : sélectionnez au moins un chat." } },
+            { "OFF", new string[] { "NO", "NÃO", "AUS", "OFF" } },
+            { "ON", new string[] { "SÍ", "SIM", "AN", "ON" } },
+            { "Only message chats that actually stopped on a 5h usage limit (skips finished chats)", new string[] { "Enviar solo a chats detenidos por el límite de 5 h (omite completados)", "Enviar só a chats parados pelo limite de 5 h (ignora concluídos)", "Nur wegen des 5-Std.-Limits gestoppte Chats anschreiben (abgeschlossene überspringen)", "Envoyer uniquement aux chats arrêtés par la limite 5 h (ignorer les terminés)" } },
+            { "Only on limit", new string[] { "Solo al límite", "Só no limite", "Nur am Limit", "Uniquement à la limite" } },
+            { "Opacity", new string[] { "Opacidad", "Opacidade", "Deckkraft", "Opacité" } },
+            { "Open panel", new string[] { "Abrir panel", "Abrir painel", "Panel öffnen", "Ouvrir le panneau" } },
+            { "Open source: github.com/MagInIimo/CodexTray", new string[] { "Código abierto: github.com/MagInIimo/CodexTray", "Código aberto: github.com/MagInIimo/CodexTray", "Open Source: github.com/MagInIimo/CodexTray", "Code ouvert : github.com/MagInIimo/CodexTray" } },
+            { "Open the prompt editor", new string[] { "Abrir editor de texto", "Abrir editor de texto", "Texteditor öffnen", "Ouvrir l’éditeur de texte" } },
+            { "Open this chat in Codex Desktop", new string[] { "Abrir este chat en Codex Desktop", "Abrir este chat no Codex Desktop", "Diesen Chat in Codex Desktop öffnen", "Ouvrir ce chat dans Codex Desktop" } },
+            { "Optimize API caching", new string[] { "Optimizar caché de API", "Otimizar cache da API", "API-Cache optimieren", "Optimiser le cache API" } },
+            { "Overview", new string[] { "Resumen", "Visão geral", "Übersicht", "Vue d’ensemble" } },
+            { "Partial data", new string[] { "Datos incompletos", "Dados parciais", "Teildaten", "Données partielles" } },
+            { "Paused · credits off", new string[] { "En pausa · créditos desactivados", "Pausado · créditos desativados", "Pausiert · Credits aus", "En pause · crédits désactivés" } },
+            { "Paused: included quota or permitted credits could not be verified.", new string[] { "En pausa: cuota incluida o créditos permitidos sin verificar.", "Pausado: cota incluída ou créditos permitidos não verificados.", "Pausiert: Inklusivkontingent oder erlaubte Credits nicht verifiziert.", "En pause : quota inclus ou crédits autorisés non vérifiés." } },
+            { "Paused: local Codex daemon unavailable. Run codex app-server daemon start.", new string[] { "En pausa: servicio Codex no disponible. Ejecuta codex app-server daemon start.", "Pausado: serviço Codex indisponível. Execute codex app-server daemon start.", "Pausiert: lokaler Codex-Dienst nicht verfügbar. codex app-server daemon start ausführen.", "En pause : service Codex local indisponible. Lancez codex app-server daemon start." } },
+            { "Per chat", new string[] { "Por chat", "Por chat", "Pro Chat", "Par chat" } },
+            { "Pill layout: 5h and 7d limits stacked in two rows", new string[] { "Indicador: límites 5 h y 7 d en dos filas", "Indicador: limites 5 h e 7 d em duas linhas", "Anzeige: 5-Std.- und Wochenlimits in zwei Zeilen", "Indicateur : limites 5 h et 7 j sur deux lignes" } },
+            { "Pill layout: 5h remaining and reset time in one row", new string[] { "Indicador: resto 5 h y reinicio en una fila", "Indicador: saldo 5 h e reinício em uma linha", "Anzeige: 5-Std.-Rest und Reset in einer Zeile", "Indicateur : reste 5 h et reset sur une ligne" } },
+            { "Plus plan", new string[] { "Plan Plus", "Plano Plus", "Plus-Tarif", "Forfait Plus" } },
+            { "RESET RECIPIENTS", new string[] { "DESTINATARIOS AL REINICIO", "DESTINATÁRIOS NO REINÍCIO", "EMPFÄNGER BEIM RESET", "DESTINATAIRES AU RESET" } },
+            { "Ready to send", new string[] { "Listo para enviar", "Pronto para enviar", "Sendebereit", "Prêt à envoyer" } },
+            { "Refresh interval", new string[] { "Intervalo de actualización", "Intervalo de atualização", "Aktualisierungsintervall", "Intervalle d’actualisation" } },
+            { "Remaining", new string[] { "Restante", "Restante", "Übrig", "Restant" } },
+            { "Remove this prompt: the next message will be “continue”", new string[] { "Borrar texto: el siguiente mensaje será «continúa»", "Remover texto: a próxima mensagem será “continue”", "Text löschen: nächste Nachricht wird „weiter“", "Effacer le texte : prochain message « continue »" } },
+            { "Rescan Codex logs and refresh the chat list", new string[] { "Volver a escanear registros Codex y actualizar chats", "Reexaminar logs do Codex e atualizar chats", "Codex-Protokolle neu scannen und Chatliste aktualisieren", "Relire les journaux Codex et actualiser les chats" } },
+            { "Reset", new string[] { "Reinicio", "Reinício", "Reset", "Reset" } },
+            { "Resize", new string[] { "Redimensionar", "Redimensionar", "Größe ändern", "Redimensionner" } },
+            { "Responsive dashboard UI", new string[] { "Interfaz adaptable del panel", "Interface responsiva do painel", "Responsive Dashboard-Oberfläche", "Interface responsive du tableau de bord" } },
+            { "Review the database migration and report.", new string[] { "Revisa la migración de la base de datos e informa.", "Revise a migração do banco de dados e relate.", "Datenbankmigration prüfen und berichten.", "Examiner la migration et rendre compte." } },
+            { "Review the latest changes and run the tests.", new string[] { "Revisa los últimos cambios y ejecuta las pruebas.", "Revise as alterações recentes e execute os testes.", "Letzte Änderungen prüfen und Tests durchführen.", "Examiner les derniers changements et lancer les tests." } },
+            { "Save", new string[] { "Guardar", "Salvar", "Speichern", "Enregistrer" } },
+            { "Seconds to wait after the reset timestamp before sending (5–600 s)", new string[] { "Segundos de espera tras el reinicio antes de enviar (5–600 s)", "Segundos de espera após o reinício antes de enviar (5–600 s)", "Wartezeit nach Reset vor Versand (5–600 s)", "Secondes d’attente après reset avant envoi (5–600 s)" } },
+            { "Select at least one chat that is not running.", new string[] { "Selecciona al menos un chat inactivo.", "Selecione pelo menos um chat inativo.", "Mindestens einen nicht laufenden Chat wählen.", "Sélectionnez au moins un chat inactif." } },
+            { "Select your Codex data folder (e.g. .codex, E:\\Codex, or E:\\Codex\\home)", new string[] { "Elige carpeta de datos Codex (ej. .codex, E:\\Codex o E:\\Codex\\home)", "Escolha a pasta de dados Codex (ex. .codex, E:\\Codex ou E:\\Codex\\home)", "Codex-Datenordner wählen (z. B. .codex, E:\\Codex oder E:\\Codex\\home)", "Choisissez le dossier Codex (ex. .codex, E:\\Codex ou E:\\Codex\\home)" } },
+            { "Selected: ", new string[] { "Seleccionados: ", "Selecionados: ", "Ausgewählt: ", "Sélectionnés : " } },
+            { "Selected: 0", new string[] { "Seleccionados: 0", "Selecionados: 0", "Ausgewählt: 0", "Sélectionnés : 0" } },
+            { "Send cancelled before launch; draft kept: ", new string[] { "Envío cancelado antes de iniciar; borrador guardado: ", "Envio cancelado antes de iniciar; rascunho mantido: ", "Versand vor Start abgebrochen; Entwurf behalten: ", "Envoi annulé avant lancement ; brouillon conservé : " } },
+            { "Send cancelled: could not save the queue.", new string[] { "Envío cancelado: no se pudo guardar la cola.", "Envio cancelado: não foi possível salvar a fila.", "Versand abgebrochen: Warteschlange konnte nicht gespeichert werden.", "Envoi annulé : file impossible à enregistrer." } },
+            { "Sending…", new string[] { "Enviando…", "Enviando…", "Wird gesendet…", "Envoi…" } },
+            { "Share of observed tokens", new string[] { "Proporción de tokens observados", "Participação nos tokens observados", "Anteil beobachteter Tokens", "Part des tokens observés" } },
+            { "Shared", new string[] { "Común", "Compartilhado", "Gemeinsam", "Partagé" } },
+            { "Shared message", new string[] { "Mensaje común", "Mensagem compartilhada", "Gemeinsame Nachricht", "Message partagé" } },
+            { "Shared prompt", new string[] { "Texto común", "Texto compartilhado", "Gemeinsamer Text", "Texte partagé" } },
+            { "Shares use tokens observed in local Codex logs in this window. These are not percentages of account quota: deleted chats, other devices and model weighting may be missing.", new string[] { "Proporciones de tokens observados en registros locales durante esta ventana. No son porcentajes de la cuota: pueden faltar chats eliminados, otros dispositivos y pesos de modelos.", "Participações nos tokens observados nos logs locais nesta janela. Não são percentuais da cota: podem faltar chats excluídos, outros dispositivos e pesos dos modelos.", "Anteile basieren auf lokalen Codex-Tokens in diesem Zeitraum. Keine Kontingentanteile: gelöschte Chats, andere Geräte und Modellgewichtung können fehlen.", "Parts de tokens observés dans les journaux locaux sur cette période. Ce ne sont pas des parts du quota : chats supprimés, autres appareils et pondération des modèles peuvent manquer." } },
+            { "Show labels (5h / 7d)", new string[] { "Mostrar etiquetas (5 h / 7 d)", "Mostrar rótulos (5 h / 7 d)", "Beschriftungen anzeigen (5 Std. / 7 Tg.)", "Afficher les libellés (5 h / 7 j)" } },
+            { "Single row", new string[] { "Una fila", "Uma linha", "Eine Zeile", "Une ligne" } },
+            { "Subtle pill (default)", new string[] { "Indicador discreto (predeterminado)", "Indicador discreto (padrão)", "Dezente Anzeige (Standard)", "Indicateur discret (par défaut)" } },
+            { "Support CodexTray", new string[] { "Apoyar CodexTray", "Apoiar CodexTray", "CodexTray unterstützen", "Soutenir CodexTray" } },
+            { "Support CodexTray development (crypto wallets)", new string[] { "Apoyar desarrollo de CodexTray (carteras cripto)", "Apoiar desenvolvimento do CodexTray (carteiras cripto)", "CodexTray-Entwicklung unterstützen (Kryptowallets)", "Soutenir le développement (portefeuilles crypto)" } },
+            { "Support project", new string[] { "Apoyar proyecto", "Apoiar projeto", "Projekt unterstützen", "Soutenir le projet" } },
+            { "Text remains in memory. Could not save to disk; click Done again.", new string[] { "Texto conservado en memoria. No se pudo guardar; pulsa Listo otra vez.", "Texto mantido na memória. Não foi possível salvar; clique em Concluir novamente.", "Text im Speicher erhalten. Speichern fehlgeschlagen; erneut auf Fertig klicken.", "Texte conservé en mémoire. Échec de l’enregistrement ; cliquez à nouveau sur Terminé." } },
+            { "The last send to this chat was not confirmed. Retrying may create a duplicate. Send again?", new string[] { "El último envío no se confirmó. Reintentar puede duplicarlo. ¿Enviar de nuevo?", "O último envio não foi confirmado. Tentar de novo pode duplicar. Enviar novamente?", "Der letzte Versand wurde nicht bestätigt. Ein erneuter Versuch kann Duplikate erzeugen. Erneut senden?", "Le dernier envoi n’a pas été confirmé. Réessayer peut créer un doublon. Renvoyer ?" } },
+            { "Thin border", new string[] { "Borde fino", "Borda fina", "Dünner Rahmen", "Bordure fine" } },
+            { "Toggle launching CodexTray automatically with Windows", new string[] { "Activar o desactivar inicio automático con Windows", "Ativar ou desativar início automático com Windows", "Automatischen Start mit Windows umschalten", "Activer ou désactiver le lancement avec Windows" } },
+            { "Transparent (match taskbar)", new string[] { "Transparente (barra de tareas)", "Transparente (barra de tarefas)", "Transparent (wie Taskleiste)", "Transparent (barre des tâches)" } },
+            { "Tray offset (", new string[] { "Desplazamiento (", "Deslocamento (", "Tray-Abstand (", "Décalage (" } },
+            { "Turn all auto-continue features on or off. Rate-limit percentages (5h / 7d) and chart stay live", new string[] { "Activar o desactivar toda continuación automática. Cuota y uso siguen actualizándose.", "Ativar ou desativar toda continuação automática. Cota e uso continuam atualizados.", "Auto-Fortsetzung ein- oder ausschalten. Limit- und Nutzungsdaten bleiben aktuell.", "Activer ou désactiver la reprise automatique. Quotas et utilisation restent à jour." } },
+            { "Two rows", new string[] { "Dos filas", "Duas linhas", "Zwei Zeilen", "Deux lignes" } },
+            { "Uninstall", new string[] { "Desinstalar", "Desinstalar", "Deinstallieren", "Désinstaller" } },
+            { "Uninstall CodexTray", new string[] { "Desinstalar CodexTray", "Desinstalar CodexTray", "CodexTray deinstallieren", "Désinstaller CodexTray" } },
+            { "Uninstall CodexTray?", new string[] { "¿Desinstalar CodexTray?", "Desinstalar CodexTray?", "CodexTray deinstallieren?", "Désinstaller CodexTray ?" } },
+            { "Untitled chat", new string[] { "Chat sin título", "Chat sem título", "Chat ohne Titel", "Chat sans titre" } },
+            { "Update documentation", new string[] { "Actualizar documentación", "Atualizar documentação", "Dokumentation aktualisieren", "Mettre à jour la documentation" } },
+            { "Update failed: ", new string[] { "Error de actualización: ", "Falha na atualização: ", "Update fehlgeschlagen: ", "Échec de la mise à jour : " } },
+            { "Usage by chat", new string[] { "Uso por chat", "Uso por chat", "Nutzung pro Chat", "Utilisation par chat" } },
+            { "Use a shared message; individual drafts stay saved but are not sent in this mode.", new string[] { "Usar texto común; los borradores individuales se conservan, pero no se envían en este modo.", "Usar texto compartilhado; rascunhos individuais são mantidos, mas não enviados neste modo.", "Gemeinsamen Text nutzen; individuelle Entwürfe bleiben gespeichert, werden aber nicht gesendet.", "Utiliser un texte partagé ; les brouillons individuels sont conservés sans être envoyés." } },
+            { "Used", new string[] { "Usado", "Usado", "Verbraucht", "Utilisé" } },
+            { "Used {0:0}%", new string[] { "Usado {0:0}%", "Usado {0:0}%", "Verbraucht {0:0}%", "Utilisé {0:0}%" } },
+            { "Used —%", new string[] { "Usado —%", "Usado —%", "Verbraucht —%", "Utilisé —%" } },
+            { "Verify build", new string[] { "Verificar compilación", "Verificar compilação", "Build prüfen", "Vérifier la compilation" } },
+            { "Waiting", new string[] { "Esperando", "Aguardando", "Warten", "En attente" } },
+            { "Week used", new string[] { "Uso semanal", "Uso semanal", "Woche verbraucht", "Utilisé semaine" } },
+            { "Week used {0:0}%", new string[] { "Uso semanal {0:0}%", "Uso semanal {0:0}%", "Woche verbraucht {0:0}%", "Semaine utilisée {0:0}%" } },
+            { "Week used —", new string[] { "Uso semanal —", "Uso semanal —", "Woche verbraucht —", "Semaine utilisée —" } },
+            { "Week used —%", new string[] { "Uso semanal —%", "Uso semanal —%", "Woche verbraucht —%", "Semaine utilisée —%" } },
+            { "Weekly cap", new string[] { "Límite semanal", "Limite semanal", "Wochenlimit", "Limite hebdo." } },
+            { "Widget background", new string[] { "Fondo del widget", "Fundo do widget", "Widget-Hintergrund", "Fond du widget" } },
+            { "Widget percentages", new string[] { "Porcentajes del widget", "Percentuais do widget", "Widget-Prozentwerte", "Pourcentages du widget" } },
+            { "Windows may reject a very long command; text will not be truncated.", new string[] { "Windows puede rechazar un comando muy largo; el texto no se recortará.", "O Windows pode rejeitar um comando muito longo; o texto não será cortado.", "Windows kann sehr lange Befehle ablehnen; Text wird nicht gekürzt.", "Windows peut refuser une commande très longue ; le texte ne sera pas tronqué." } },
+            { "Working", new string[] { "Trabajando", "Trabalhando", "Aktiv", "En cours" } },
+            { "Also remove settings (%APPDATA%\\CodexTray)", new string[] { "Eliminar también los ajustes (%APPDATA%\\CodexTray)", "Remover também as configurações (%APPDATA%\\CodexTray)", "Auch Einstellungen entfernen (%APPDATA%\\CodexTray)", "Supprimer aussi les paramètres (%APPDATA%\\CodexTray)" } },
+            { "CodexTray\n5h limit: {0} left\nWeekly: {1} left\nResets at {2}", new string[] { "CodexTray\nLímite 5 h: quedan {0}\nSemanal: quedan {1}\nReinicio a las {2}", "CodexTray\nLimite 5 h: restam {0}\nSemanal: restam {1}\nReinicia às {2}", "CodexTray\n5 Std.: {0} übrig\nWoche: {1} übrig\nReset um {2}", "CodexTray\nLimite 5 h : reste {0}\nSemaine : reste {1}\nReset à {2}" } },
+            { "CodexTray\n5h used: {0}\nWeekly used: {1}\nResets at {2}", new string[] { "CodexTray\n5 h usado: {0}\nSemanal usado: {1}\nReinicio a las {2}", "CodexTray\n5 h usado: {0}\nSemanal usado: {1}\nReinicia às {2}", "CodexTray\n5 Std. verbraucht: {0}\nWoche verbraucht: {1}\nReset um {2}", "CodexTray\n5 h utilisé : {0}\nSemaine utilisée : {1}\nReset à {2}" } },
+            { "CodexTray Setup", new string[] { "Instalación de CodexTray", "Instalação do CodexTray", "CodexTray-Installation", "Installation de CodexTray" } },
+            { "CodexTray v{0} Setup", new string[] { "Instalación de CodexTray v{0}", "Instalação do CodexTray v{0}", "CodexTray v{0} installieren", "Installer CodexTray v{0}" } },
+            { "CodexTray will be removed from your PC, Start Menu, Installed apps, and startup.", new string[] { "CodexTray se eliminará del PC, menú Inicio, aplicaciones instaladas e inicio automático.", "O CodexTray será removido do PC, menu Iniciar, aplicativos instalados e inicialização automática.", "CodexTray wird vom PC, Startmenü, installierten Apps und Autostart entfernt.", "CodexTray sera supprimé du PC, du menu Démarrer, des applications installées et du démarrage." } },
+            { "CodexTray — Codex folder not found\nClick to choose folder manually", new string[] { "CodexTray — carpeta Codex no encontrada\nHaz clic para elegirla", "CodexTray — pasta Codex não encontrada\nClique para escolher a pasta", "CodexTray — Codex-Ordner nicht gefunden\nKlicken, um Ordner zu wählen", "CodexTray — dossier Codex introuvable\nCliquer pour choisir le dossier" } },
+            { "CodexTray — Limits Panel", new string[] { "CodexTray — Panel de límites", "CodexTray — Painel de limites", "CodexTray — Limitübersicht", "CodexTray — Tableau des limites" } },
+            { "CodexTray — Setup", new string[] { "CodexTray — Instalación", "CodexTray — Instalação", "CodexTray — Installation", "CodexTray — Installation" } },
+            { "CodexTray — no chats yet\nSend a message in Codex Desktop", new string[] { "CodexTray — aún no hay chats\nEnvía un mensaje en Codex Desktop", "CodexTray — ainda sem chats\nEnvie mensagem no Codex Desktop", "CodexTray — noch keine Chats\nNachricht in Codex Desktop senden", "CodexTray — aucun chat\nEnvoyer un message dans Codex Desktop" } },
+            { "CodexTray — no limit data yet", new string[] { "CodexTray — aún sin datos de límites", "CodexTray — ainda sem dados de limites", "CodexTray — noch keine Limitdaten", "CodexTray — aucune donnée de limite" } },
+            { "Configuring autostart…", new string[] { "Configurando inicio automático…", "Configurando início automático…", "Autostart wird eingerichtet…", "Configuration du démarrage…" } },
+            { "Continue working on the dashboard interface.\n\n1. Check responsive behaviour on mobile screens.\n2. Fix any layout problems.\n3. Add a check for buttons and forms.\n4. Make sure keyboard navigation works.\n5. Verify the light and dark themes.\n\nRun the tests and summarize the results.\nKeep the rest of the project unchanged.", new string[] { "Continúa trabajando en la interfaz del panel.\n\n1. Comprueba el diseño en pantallas móviles.\n2. Corrige problemas de diseño.\n3. Comprueba botones y formularios.\n4. Verifica la navegación por teclado.\n5. Revisa los temas claro y oscuro.\n\nEjecuta las pruebas y resume los resultados.\nMantén intacto el resto del proyecto.", "Continue trabalhando na interface do painel.\n\n1. Verifique a responsividade em telas móveis.\n2. Corrija problemas de layout.\n3. Verifique botões e formulários.\n4. Teste a navegação por teclado.\n5. Confira os temas claro e escuro.\n\nExecute os testes e resuma os resultados.\nNão altere o restante do projeto.", "Arbeite weiter an der Dashboard-Oberfläche.\n\n1. Prüfe das responsive Verhalten auf Mobilgeräten.\n2. Behebe Layoutprobleme.\n3. Prüfe Schaltflächen und Formulare.\n4. Teste die Tastaturnavigation.\n5. Prüfe helle und dunkle Designs.\n\nFühre Tests aus und fasse die Ergebnisse zusammen.\nLass den Rest des Projekts unverändert.", "Continue à travailler sur l’interface du tableau de bord.\n\n1. Vérifie l’affichage sur mobile.\n2. Corrige les problèmes de disposition.\n3. Vérifie boutons et formulaires.\n4. Teste la navigation clavier.\n5. Vérifie les thèmes clair et sombre.\n\nLance les tests et résume les résultats.\nNe change pas le reste du projet." } },
+            { "Copying files…", new string[] { "Copiando archivos…", "Copiando arquivos…", "Dateien werden kopiert…", "Copie des fichiers…" } },
+            { "Creating Start Menu shortcut & uninstall entry…", new string[] { "Creando acceso directo y opción de desinstalación…", "Criando atalho e opção de desinstalação…", "Startmenü-Verknüpfung und Deinstallationseintrag werden erstellt…", "Création du raccourci et de l’entrée de désinstallation…" } },
+            { "Daily share of observed tokens", new string[] { "Proporción diaria de tokens observados", "Participação diária nos tokens observados", "Tagesanteil beobachteter Tokens", "Part quotidienne des tokens observés" } },
+            { "Date unverified", new string[] { "Fecha sin verificar", "Data não verificada", "Datum ungeprüft", "Date non vérifiée" } },
+            { "Failed to complete CodexTray setup:\n\n", new string[] { "No se completó la instalación de CodexTray:\n\n", "Falha ao instalar o CodexTray:\n\n", "CodexTray-Installation fehlgeschlagen:\n\n", "Échec de l’installation de CodexTray :\n\n" } },
+            { "Fix database migration", new string[] { "Corregir migración de base de datos", "Corrigir migração do banco de dados", "Datenbankmigration korrigieren", "Corriger la migration de la base" } },
+            { "If you find CodexTray useful, thanks for supporting development!", new string[] { "Si CodexTray te resulta útil, ¡gracias por apoyar su desarrollo!", "Se o CodexTray for útil, obrigado por apoiar o desenvolvimento!", "Wenn dir CodexTray hilft, danke für deine Unterstützung!", "Si CodexTray vous est utile, merci de soutenir son développement !" } },
+            { "Install", new string[] { "Instalar", "Instalar", "Installieren", "Installer" } },
+            { "Install failed: ", new string[] { "Error de instalación: ", "Falha de instalação: ", "Installation fehlgeschlagen: ", "Échec de l’installation : " } },
+            { "Installs to %LOCALAPPDATA%\\Programs\\CodexTray\\, adds a Start Menu shortcut (visible in Windows Search) and an Installed apps entry. No admin rights required — you can delete the downloaded file afterwards.", new string[] { "Se instala en %LOCALAPPDATA%\\Programs\\CodexTray\\, crea un acceso directo en Inicio y una entrada en aplicaciones instaladas. No requiere administrador; luego puedes borrar el archivo descargado.", "Instala em %LOCALAPPDATA%\\Programs\\CodexTray\\, cria atalho no menu Iniciar e entrada em aplicativos instalados. Não exige administrador; você pode apagar o arquivo baixado depois.", "Installiert nach %LOCALAPPDATA%\\Programs\\CodexTray\\, erstellt Startmenü- und App-Einträge. Keine Adminrechte nötig; die heruntergeladene Datei kann danach gelöscht werden.", "Installation dans %LOCALAPPDATA%\\Programs\\CodexTray\\, avec raccourci dans Démarrer et entrée dans les applications installées. Aucun droit administrateur requis ; le fichier téléchargé peut ensuite être supprimé." } },
+            { "No observed tokens for this day", new string[] { "Sin tokens observados para este día", "Sem tokens observados neste dia", "Keine beobachteten Tokens an diesem Tag", "Aucun token observé ce jour-là" } },
+            { "Preparing…", new string[] { "Preparando…", "Preparando…", "Vorbereitung…", "Préparation…" } },
+            { "Quota stop could not be confirmed: ", new string[] { "No se confirmó la pausa por cuota: ", "Pausa por cota não confirmada: ", "Kontingent-Stopp nicht bestätigt: ", "Arrêt sur quota non confirmé : " } },
+            { "Quota stop requested: ", new string[] { "Pausa por cuota solicitada: ", "Pausa por cota solicitada: ", "Kontingent-Stopp angefordert: ", "Arrêt sur quota demandé : " } },
+            { "Restarting CodexTray…", new string[] { "Reiniciando CodexTray…", "Reiniciando CodexTray…", "CodexTray startet neu…", "Redémarrage de CodexTray…" } },
+            { "Shares use tokens observed in local Codex logs during the local calendar day. They are not percentages of account quota: deleted chats, other devices and model weighting may be missing.", new string[] { "Proporciones de tokens observados en registros locales durante el día local. No son porcentajes de la cuota: pueden faltar chats eliminados, otros dispositivos y pesos de modelos.", "Participações nos tokens observados nos logs locais durante o dia local. Não são percentuais da cota: podem faltar chats excluídos, outros dispositivos e pesos dos modelos.", "Anteile basieren auf lokalen Codex-Tokens des lokalen Kalendertags. Keine Kontingentanteile: gelöschte Chats, andere Geräte und Modellgewichtung können fehlen.", "Parts de tokens observés dans les journaux locaux durant le jour civil local. Ce ne sont pas des parts du quota : chats supprimés, autres appareils et pondération des modèles peuvent manquer." } },
+            { "Starting CodexTray…", new string[] { "Iniciando CodexTray…", "Iniciando CodexTray…", "CodexTray startet…", "Démarrage de CodexTray…" } },
+            { "Stopping previous version…", new string[] { "Cerrando versión anterior…", "Encerrando versão anterior…", "Vorherige Version wird beendet…", "Arrêt de la version précédente…" } },
+            { "Today, ", new string[] { "Hoy, ", "Hoje, ", "Heute, ", "Aujourd’hui, " } },
+            { "With credits off, credit-funded continuations are blocked. If automation is enabled and Codex confirms that included quota is exhausted, this app attempts to interrupt verified active turns in selected chats. It is not an account-wide or other-app spending cap and cannot guarantee zero spending.", new string[] { "Con créditos desactivados se bloquean las continuaciones financiadas por créditos. Si la automatización está activa y Codex confirma que se agotó la cuota incluida, se intenta interrumpir turnos activos verificados en los chats seleccionados. No limita el gasto de toda la cuenta ni de otras aplicaciones y no garantiza gasto cero.", "Com créditos desativados, continuações com créditos são bloqueadas. Se a automação estiver ativa e o Codex confirmar o fim da cota incluída, o app tenta interromper turnos ativos verificados nos chats selecionados. Não limita gastos da conta ou de outros apps e não garante gasto zero.", "Bei deaktivierten Credits werden creditfinanzierte Fortsetzungen blockiert. Ist die Automatisierung aktiv und bestätigt Codex das erschöpfte Inklusivkontingent, versucht die App verifizierte aktive Turns ausgewählter Chats zu unterbrechen. Kein kontoweites oder App-übergreifendes Ausgabenlimit; Nullverbrauch ist nicht garantiert.", "Crédits désactivés : les reprises financées par crédits sont bloquées. Si l’automatisation est active et Codex confirme le quota inclus épuisé, l’application tente d’interrompre les tours actifs vérifiés des chats sélectionnés. Ce n’est pas un plafond de dépense du compte ni des autres applications ; aucune garantie de dépense nulle." } },
+            { "after reset and quota check", new string[] { "tras reinicio y comprobación de cuota", "após reinício e verificação da cota", "nach Reset und Kontingentprüfung", "après reset et contrôle du quota" } },
+            { "already sent for this window", new string[] { "ya enviado en esta ventana", "já enviado nesta janela", "in diesem Zeitraum bereits gesendet", "déjà envoyé sur cette période" } },
+            { "auto off", new string[] { "auto desactivado", "auto desativado", "Auto aus", "auto désactivé" } },
+            { "awaiting delivery confirmation", new string[] { "esperando confirmación de entrega", "aguardando confirmação de entrega", "warte auf Zustellbestätigung", "en attente de confirmation" } },
+            { "buffer {0}s", new string[] { "espera {0} s", "espera {0} s", "Wartezeit {0} s", "délai {0} s" } },
+            { "chats", new string[] { "chats", "chats", "Chats", "chats" } },
+            { "codex.exe not found", new string[] { "codex.exe no encontrado", "codex.exe não encontrado", "codex.exe nicht gefunden", "codex.exe introuvable" } },
+            { "credits off · stop unconfirmed", new string[] { "créditos desactivados · parada sin confirmar", "créditos desativados · parada não confirmada", "Credits aus · Stopp unbestätigt", "crédits désactivés · arrêt non confirmé" } },
+            { "done", new string[] { "listo", "concluído", "fertig", "terminé" } },
+            { "idle", new string[] { "inactivo", "inativo", "inaktiv", "inactif" } },
+            { "not in the current list", new string[] { "no está en la lista actual", "fora da lista atual", "nicht in aktueller Liste", "absent de la liste actuelle" } },
+            { "old limit", new string[] { "límite anterior", "limite anterior", "altes Limit", "ancienne limite" } },
+            { "paused · credits off, waiting for reset", new string[] { "en pausa · créditos desactivados, esperando reinicio", "pausado · créditos desativados, aguardando reinício", "pausiert · Credits aus, warte auf Reset", "en pause · crédits désactivés, attente du reset" } },
+            { "paused: quota and credit check", new string[] { "en pausa: comprobando cuota y créditos", "pausado: verificando cota e créditos", "pausiert: Kontingent- und Credit-Prüfung", "en pause : contrôle quota et crédits" } },
+            { "paused: weekly limit", new string[] { "en pausa: límite semanal", "pausado: limite semanal", "pausiert: Wochenlimit", "en pause : limite hebdo." } },
+            { "queued for eligibility check", new string[] { "en cola para verificar disponibilidad", "na fila para verificar elegibilidade", "zur Eignungsprüfung eingereiht", "en file pour vérifier l’éligibilité" } },
+            { "reset ", new string[] { "reinicio ", "reinício ", "Reset ", "reset " } },
+            { "reset —", new string[] { "reinicio —", "reinício —", "Reset —", "reset —" } },
+            { "s", new string[] { "s", "s", "s", "s" } },
+            { "skipped: already working", new string[] { "omitido: ya trabajando", "ignorado: já em execução", "übersprungen: bereits aktiv", "ignoré : déjà en cours" } },
+            { "skipped: not stopped by a limit", new string[] { "omitido: no detenido por un límite", "ignorado: não parou por limite", "übersprungen: nicht durch Limit gestoppt", "ignoré : non arrêté par une limite" } },
+            { "skipped: old limit", new string[] { "omitido: límite anterior", "ignorado: limite anterior", "übersprungen: altes Limit", "ignoré : ancienne limite" } },
+            { "stop unconfirmed", new string[] { "parada sin confirmar", "parada não confirmada", "Stopp unbestätigt", "arrêt non confirmé" } },
+            { "stopped", new string[] { "detenido", "parado", "gestoppt", "arrêté" } },
+            { "tok", new string[] { "tok", "tok", "Tok.", "tok" } },
+            { "tokens", new string[] { "tokens", "tokens", "Tokens", "tokens" } },
+            { "waiting 5h", new string[] { "esperando 5 h", "aguardando 5 h", "warte auf 5-Std.-Reset", "attente reset 5 h" } },
+            { "waiting for reset data", new string[] { "esperando datos de reinicio", "aguardando dados do reinício", "warte auf Resetdaten", "attente des données de reset" } },
+            { "weekly limit", new string[] { "límite semanal", "limite semanal", "Wochenlimit", "limite hebdo." } },
+            { "working", new string[] { "trabajando", "trabalhando", "aktiv", "en cours" } },
+            { "{0} plan", new string[] { "Plan {0}", "Plano {0}", "{0}-Tarif", "Forfait {0}" } },
+            { "{0}h {1:00}m {2:00}s", new string[] { "{0} h {1:00} min {2:00} s", "{0} h {1:00} min {2:00} s", "{0} Std. {1:00} Min. {2:00} s", "{0} h {1:00} min {2:00} s" } },
+            { "{0}m", new string[] { "{0} min", "{0} min", "{0} Min.", "{0} min" } },
+            { "{0}m {1:00}s", new string[] { "{0} min {1:00} s", "{0} min {1:00} s", "{0} Min. {1:00} s", "{0} min {1:00} s" } },
+            { "{0}s", new string[] { "{0} s", "{0} s", "{0} s", "{0} s" } },
+            { "↑ Update", new string[] { "↑ Actualizar", "↑ Atualizar", "↑ Update", "↑ Mise à jour" } },
+            { "▶  Continue now", new string[] { "▶  Continuar ahora", "▶  Continuar agora", "▶  Jetzt fortsetzen", "▶  Reprendre" } },
+            { "✔ Delivery confirmed: ", new string[] { "✔ Entrega confirmada: ", "✔ Entrega confirmada: ", "✔ Zustellung bestätigt: ", "✔ Livraison confirmée : " } },
+            { "🎨  Style", new string[] { "🎨  Estilo", "🎨  Estilo", "🎨  Stil", "🎨  Style" } },
+        }; // End extra catalog
+
+        // Catalog for existing two-language UI calls. New and formatted strings can
+        // supply Ukrainian directly through T(ru, en, uk), before formatting.
+        private static readonly Dictionary<string, string> Ukrainian = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            { "Local Codex server unavailable. Start it with: codex app-server daemon start", "Локальний сервер Codex недоступний. Команда запуску: codex app-server daemon start" },
+            { "0m", "0 хв" },
+            { "1 row", "1 рядок" },
+            { "1 second", "1 секунда" },
+            { "2 rows", "2 рядки" },
+            { "2 seconds", "2 секунди" },
+            { "5 seconds", "5 секунд" },
+            { "5-HOUR LIMIT", "ЛІМІТ НА 5 ГОДИН" },
+            { "5h", "5 год" },
+            { "5h ", "5 год " },
+            { "5h limit reset", "скидання 5-годинного ліміту" },
+            { "7d", "7 дн" },
+            { "7d —%", "7 дн —%" },
+            { "AUTO-CONTINUE", "АВТОПРОДОВЖЕННЯ" },
+            { "Also remove settings (%APPDATA%\\CodexTray)", "Також видалити налаштування (%APPDATA%\\CodexTray)" },
+            { "Auto (Windows)", "Авто (як у Windows)" },
+            { "Auto after reset", "Авто після скидання" },
+            { "Auto off", "Авто вимкнено" },
+            { "Auto-continue", "Автопродовження" },
+            { "Auto-continue off · limits stay live", "Автопродовження вимкнено · ліміти оновлюються" },
+            { "Auto-detect", "Автовизначення" },
+            { "Auto-detect active · ready", "Автовизначення активне · готово" },
+            { "Automatically send your message to checked chats once the 5-hour limit resets", "Автоматично надсилати повідомлення у вибрані чати після скидання 5-годинного ліміту" },
+            { "Autostart", "Автозапуск" },
+            { "Background", "Тло" },
+            { "CHATS", "ЧАТИ" },
+            { "COLOR", "КОЛІР" },
+            { "Cancel", "Скасувати" },
+            { "Check Codex logs every 1 second", "Перевіряти журнали Codex щосекунди" },
+            { "Check Codex logs every 2 seconds (recommended)", "Перевіряти журнали Codex кожні 2 секунди (рекомендовано)" },
+            { "Check Codex logs every 5 seconds (lowest overhead)", "Перевіряти журнали Codex кожні 5 секунд (найменше навантаження)" },
+            { "Choose Codex folder…", "Вибрати папку Codex…" },
+            { "Choose manually…", "Вибрати вручну…" },
+            { "Clear", "Очистити" },
+            { "Close CodexTray widget", "Закрити віджет CodexTray" },
+            { "Codex Limits", "Ліміти Codex" },
+            { "Codex closed — launching quietly…", "Codex закрито — запускаю у фоновому режимі…" },
+            { "Codex data folder not found. If Codex is stored elsewhere (e.g. drive E:), pick it below.", "Папку даних Codex не знайдено. Якщо вона в іншому місці (наприклад, на диску E:), виберіть її нижче." },
+            { "Codex folder", "Папка Codex" },
+            { "Codex window did not open in 25s", "Вікно Codex не відкрилося за 25 с" },
+            { "CodexTray Setup", "Встановлення CodexTray" },
+            { "CodexTray will be removed from your PC, Start Menu, Installed apps, and startup.", "CodexTray буде видалено з комп’ютера, меню «Пуск», списку встановлених програм та автозапуску." },
+            { "CodexTray — Codex folder not found\nClick to choose folder manually", "CodexTray — папку Codex не знайдено\nНатисніть, щоб вибрати папку вручну" },
+            { "CodexTray — Setup", "CodexTray — встановлення" },
+            { "CodexTray — no chats yet\nSend a message in Codex Desktop", "CodexTray — чатів поки немає\nНадішліть повідомлення в Codex Desktop" },
+            { "CodexTray — no limit data yet", "CodexTray — даних про ліміти ще немає" },
+            { "Compact", "Компактний" },
+            { "Compact pill: 5h percent and reset time", "Компактний віджет: залишок за 5 год і час скидання" },
+            { "Configuring autostart…", "Налаштовую автозапуск…" },
+            { "Continue selected now", "Продовжити вибрані чати зараз" },
+            { "Copied ✓", "Скопійовано ✓" },
+            { "Copy", "Копіювати" },
+            { "Copying files…", "Копіюю файли…" },
+            { "Creating Start Menu shortcut & uninstall entry…", "Створюю ярлик у меню «Пуск» і запис для видалення…" },
+            { "Current monitoring status for selected Codex chats", "Стан відстеження вибраних чатів Codex" },
+            { "Custom", "Власний" },
+            { "Custom color…", "Власний колір…" },
+            { "Customize pill background, color, opacity and border", "Налаштувати тло, колір, непрозорість і рамку віджета" },
+            { "Dark", "Темний" },
+            { "Default (4 px)", "Типово (4 пкс)" },
+            { "Delay:", "Затримка:" },
+            { "Downloading update…", "Завантажую оновлення…" },
+            { "Exit", "Вийти" },
+            { "Extra buffer in seconds after reset so the limit is definitely cleared", "Додаткова затримка в секундах після скидання, щоб ліміт точно встиг оновитися" },
+            { "Failed to complete CodexTray setup:\n\n", "Не вдалося завершити встановлення CodexTray:\n\n" },
+            { "Failed to focus Codex — cancelled", "Не вдалося активувати вікно Codex — скасовано" },
+            { "Focus lost — cancelled", "Вікно втратило фокус — скасовано" },
+            { "Folder found, but no chats yet. Send a message in Codex Desktop.", "Папку знайдено, але чатів ще немає. Надішліть повідомлення в Codex Desktop." },
+            { "Glass", "Скло" },
+            { "Hide in fullscreen", "Приховувати в повноекранному режимі" },
+            { "If you find CodexTray useful, thanks for supporting development!", "Якщо CodexTray вам корисний, дякую за підтримку розробки!" },
+            { "Install", "Встановити" },
+            { "Install failed: ", "Не вдалося встановити: " },
+            { "Installs to %LOCALAPPDATA%\\Programs\\CodexTray\\, adds a Start Menu shortcut (visible in Windows Search) and an Installed apps entry. No admin rights required — you can delete the downloaded file afterwards.", "Програма встановлюється в %LOCALAPPDATA%\\Programs\\CodexTray\\ і додає ярлик у меню «Пуск» та запис до списку встановлених програм. Права адміністратора не потрібні. Після встановлення завантажений файл можна видалити." },
+            { "Invalid Codex window size — cancelled", "Неприпустимий розмір вікна Codex — скасовано" },
+            { "Language", "Мова" },
+            { "Launch at Windows login", "Запускати під час входу в Windows" },
+            { "Launch at startup", "Запускати автоматично" },
+            { "Layout", "Компонування" },
+            { "Light", "Світлий" },
+            { "Message text sent to each selected chat (for example, \"continue\")", "Текст для кожного вибраного чату (наприклад, «продовжуй»)" },
+            { "Mini", "Міні" },
+            { "Move left (+6 px)", "Зсунути ліворуч (+6 пкс)" },
+            { "Move right (-6 px)", "Зсунути праворуч (−6 пкс)" },
+            { "No Codex chats found", "Чатів Codex не знайдено" },
+            { "No data", "Немає даних" },
+            { "No logs", "Немає журналів" },
+            { "OFF", "Вимк." },
+            { "ON", "Увімк." },
+            { "Only message chats that actually stopped on a 5h usage limit (skips finished chats)", "Надсилати лише в чати, зупинені через 5-годинний ліміт (пропускати завершені чати)" },
+            { "Only on limit", "Лише за ліміту" },
+            { "Opacity", "Непрозорість" },
+            { "Open panel", "Відкрити панель" },
+            { "Open source: github.com/MagInIimo/CodexTray", "Вихідний код: github.com/MagInIimo/CodexTray" },
+            { "Open this chat in Codex Desktop", "Відкрити цей чат у Codex Desktop" },
+            { "Pill layout: 5h and 7d limits stacked in two rows", "Два рядки: ліміти за 5 год і 7 днів один під одним" },
+            { "Pill layout: 5h remaining and reset time in one row", "Один рядок: залишок за 5 год і час скидання" },
+            { "Plus plan", "План Plus" },
+            { "Preparing…", "Підготовка…" },
+            { "Queues the message via bundled codex.exe without showing the window (some Desktop-owned threads may stay paused)", "Додає повідомлення в чергу через вбудований codex.exe без відкриття вікна (деякі чати Codex Desktop можуть залишитися призупиненими)" },
+            { "REMAINING HISTORY", "ІСТОРІЯ ЗАЛИШКУ" },
+            { "Refresh interval", "Інтервал оновлення" },
+            { "Rescan Codex logs and refresh the chat list", "Перечитати журнали Codex та оновити список чатів" },
+            { "Restarting CodexTray…", "Перезапускаю CodexTray…" },
+            { "Save", "Зберегти" },
+            { "Seconds to wait after the reset timestamp before sending (5–600 s)", "Скільки секунд чекати після скидання перед надсиланням (5–600 с)" },
+            { "Select at least one chat first", "Спершу виберіть хоча б один чат" },
+            { "Select your Codex data folder (e.g. .codex, E:\\Codex, or E:\\Codex\\home)", "Виберіть папку даних Codex (наприклад, .codex, E:\\Codex або E:\\Codex\\home)" },
+            { "Selected: 0", "Вибрано чатів: 0" },
+            { "Send your message to all checked chats immediately without waiting for reset", "Негайно надіслати повідомлення в усі відмічені чати, не чекаючи скидання" },
+            { "Sending…", "Надсилаю…" },
+            { "Show labels (5h / 7d)", "Показувати підписи (5 год / 7 дн)" },
+            { "Single row", "Один рядок" },
+            { "Starting CodexTray…", "Запускаю CodexTray…" },
+            { "Stealth", "У фоновому режимі" },
+            { "Stealthily opens the chat in Codex, auto-detects the input box, sends the message, restores cursor & minimizes Codex back", "Тихо відкриває чат у Codex, знаходить поле введення, надсилає повідомлення, повертає курсор і згортає Codex" },
+            { "Stopping previous version…", "Зупиняю попередню версію…" },
+            { "Subtle pill (default)", "Ненав’язливий віджет (типово)" },
+            { "Support CodexTray", "Підтримати CodexTray" },
+            { "Support CodexTray development (crypto wallets)", "Підтримати розробку CodexTray (криптогаманці)" },
+            { "Support project", "Підтримати проєкт" },
+            { "Text:", "Текст:" },
+            { "Thin border", "Тонка рамка" },
+            { "Toggle launching CodexTray automatically with Windows", "Вмикати або вимикати запуск CodexTray разом із Windows" },
+            { "Transparent (match taskbar)", "Прозорий (як панель завдань)" },
+            { "Tray offset (", "Зсув у треї (" },
+            { "Turn all auto-continue features on or off. Rate-limit percentages (5h / 7d) and chart stay live", "Увімкнути або вимкнути автопродовження. Відсотки ліміту (5 год / 7 днів) та графік оновлюватимуться й надалі" },
+            { "Two rows", "Два рядки" },
+            { "Uninstall", "Видалити" },
+            { "Uninstall CodexTray", "Видалити CodexTray" },
+            { "Uninstall CodexTray?", "Видалити CodexTray?" },
+            { "Update failed: ", "Не вдалося оновити: " },
+            { "Used —%", "Використано —%" },
+            { "Waiting", "Очікування" },
+            { "Weekly", "Тижневий" },
+            { "Weekly cap", "Тижневий ліміт" },
+            { "Weekly —", "Тижневий —" },
+            { "Weekly —%", "Тижневий —%" },
+            { "Widget background", "Тло віджета" },
+            { "Working", "Працює" },
+            { "codex.exe not found", "codex.exe не знайдено" },
+            { "codex:// failed", "Не вдалося відкрити codex://" },
+            { "continue", "продовжуй" },
+            { "done", "завершено" },
+            { "idle", "неактивний" },
+            { "manual trigger", "ручний запуск" },
+            { "old limit", "минулий ліміт" },
+            { "reset —", "скидання —" },
+            { "s", "с" },
+            { "stopped", "зупинено" },
+            { "waiting 5h", "очікує 5 год" },
+            { "weekly limit", "тижневий ліміт" },
+            { "working", "працює" },
+            { "▶  Continue now", "▶  Продовжити зараз" },
+            { "⚠ Not confirmed, retrying in 60s: ", "⚠ Не підтверджено. Повтор через 60 с: " },
+            { "✔ Draft sent without duplicating text", "✔ Чернетку надіслано без дублювання тексту" },
+            { "✔ Sent & confirmed: ", "✔ Надіслано й підтверджено: " },
+            { "✖ Not confirmed (2 tries): ", "✖ Не підтверджено (2 спроби): " },
+            { "✖ Stopped after 3 retries: ", "✖ Зупинено після 3 спроб: " },
+            { "🎨  Style", "🎨  Стиль" }
+        };
     }
 }

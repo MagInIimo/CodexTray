@@ -249,12 +249,12 @@ namespace CodexTray
         {
             WidgetLayoutMode mode = _config.GetLayoutMode();
             double h = mode == WidgetLayoutMode.Horizontal ? 38 : 40;
-            int rem5 = (int)Math.Round(_snapshot.Remaining5hPct);
-            int rem7 = (int)Math.Round(_snapshot.RemainingWeeklyPct);
+            int rem5 = (int)Math.Round(_config.ShowUsedQuota ? 100 - _snapshot.Remaining5hPct : _snapshot.Remaining5hPct);
+            int rem7 = (int)Math.Round(_config.ShowUsedQuota ? 100 - _snapshot.RemainingWeeklyPct : _snapshot.RemainingWeeklyPct);
             string key = string.Format("{0}|{1}|{2}|{3}|{4}|{5}",
-                mode, _config.ShowLabels, Loc.IsRu,
-                _snapshot.HasRateLimits ? rem5.ToString() : "--",
-                _snapshot.HasRateLimits ? rem7.ToString() : "--",
+                mode, _config.ShowLabels.ToString() + "/" + _config.ShowUsedQuota, Loc.LanguageCode,
+                _snapshot.HasPrimaryQuota ? rem5.ToString() : "--",
+                _snapshot.HasSecondaryQuota ? rem7.ToString() : "--",
                 _snapshot.EffectiveResetEpoch.HasValue ? "00:00" : "-");
             if (key == _cachedSizeKey) return _cachedSize;
 
@@ -445,6 +445,10 @@ namespace CodexTray
             };
             viewMenu.Items.Add(mLabels);
             menu.Items.Add(viewMenu);
+            MenuItem quotaMenu = MakeMenuItem(Loc.T("Проценты на виджете", "Widget percentages", "Відсотки на віджеті"), false, false, _palette);
+            AddQuotaDisplayItem(quotaMenu, Loc.T("Остаток", "Remaining", "Залишок"), false);
+            AddQuotaDisplayItem(quotaMenu, Loc.T("Расход", "Used", "Витрати"), true);
+            menu.Items.Add(quotaMenu);
 
             MenuItem bgMenu = MakeMenuItem(Loc.T("Фон виджета", "Background"), false, false, _palette);
             string curStyle = _config.GetEffectivePillStyle();
@@ -478,9 +482,11 @@ namespace CodexTray
 
             MenuItem langMenu = MakeMenuItem(Loc.T("Язык", "Language"), false, false, _palette);
             string curLang = (_config.Language ?? "auto").ToLowerInvariant();
-            AddLangItem(langMenu, Loc.T("Авто (как в Windows)", "Auto (Windows)"), "auto", curLang != "ru" && curLang != "en");
-            AddLangItem(langMenu, "Русский", "ru", curLang == "ru");
-            AddLangItem(langMenu, "English", "en", curLang == "en");
+            if (curLang == "pt") curLang = "pt-br";
+            string[] supported = Loc.SupportedLanguages;
+            AddLangItem(langMenu, Loc.T("Авто (как в Windows)", "Auto (Windows)", "Авто (як у Windows)"), "auto", Array.IndexOf(supported, curLang)<0 || curLang=="auto");
+            foreach(string code in supported)
+                if(code!="auto") AddLangItem(langMenu,Loc.GetLanguageName(code),code,curLang==code);
             menu.Items.Add(langMenu);
 
             MenuItem folderMenu = MakeMenuItem(Loc.T("Папка Codex", "Codex folder"), false, false, _palette);
@@ -539,6 +545,18 @@ namespace CodexTray
             return menu;
         }
 
+        private void AddQuotaDisplayItem(MenuItem parent, string title, bool showUsed)
+        {
+            MenuItem item = MakeMenuItem(title, true, _config.ShowUsedQuota == showUsed, _palette);
+            item.Click += delegate
+            {
+                _config.ShowUsedQuota = showUsed;
+                _config.Save(); ApplyConfigChanges();
+                if (LayoutChanged != null) LayoutChanged();
+                if (SettingsChanged != null) SettingsChanged();
+            };
+            parent.Items.Add(item);
+        }
         private void AddPillStyleItem(MenuItem parent, string title, string styleId, string curStyle)
         {
             MenuItem item = MakeMenuItem(title, true, curStyle == styleId, _palette);
@@ -735,7 +753,7 @@ namespace CodexTray
 
         private void UpdatePillChrome()
         {
-            bool alert = _snapshot.WeeklyBlocked || _snapshot.AnySelectedLimit5h || (_snapshot.HasRateLimits && _snapshot.Remaining5hPct <= 10.0);
+            bool alert = _snapshot.WeeklyBlocked || _snapshot.AnySelectedLimit5h || (_snapshot.HasPrimaryQuota && _snapshot.Remaining5hPct <= 10.0);
             string style = _config.GetEffectivePillStyle();
             bool showBorder = _config.PillShowBorder;
             if (_lastChromeValid && _lastChromeHover == _hovered && _lastChromeOpen == _popupOpen &&
@@ -816,13 +834,13 @@ namespace CodexTray
 
         private void UpdateVisualContent(bool force)
         {
-            int rem5 = (int)Math.Round(_snapshot.Remaining5hPct);
-            int rem7 = (int)Math.Round(_snapshot.RemainingWeeklyPct);
-            string resetStr = _snapshot.HasRateLimits && _snapshot.EffectiveResetEpoch.HasValue
+            int rem5 = (int)Math.Round(_config.ShowUsedQuota ? 100 - _snapshot.Remaining5hPct : _snapshot.Remaining5hPct);
+            int rem7 = (int)Math.Round(_config.ShowUsedQuota ? 100 - _snapshot.RemainingWeeklyPct : _snapshot.RemainingWeeklyPct);
+            string resetStr = _snapshot.HasPrimaryQuota && _snapshot.EffectiveResetEpoch.HasValue
                 ? CodexMonitor.EpochToLocal(_snapshot.EffectiveResetEpoch.Value).ToString("HH:mm") : "—";
             string key = string.Format("{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}",
-                _config.GetLayoutMode(), _config.ShowLabels, _isLight, Loc.IsRu,
-                _snapshot.HasRateLimits, rem5, rem7, resetStr);
+                _config.GetLayoutMode(), _config.ShowLabels.ToString() + "/" + _config.ShowUsedQuota, _isLight, Loc.LanguageCode,
+                _snapshot.HasRateLimits.ToString() + "/" + _snapshot.HasPrimaryQuota.ToString() + "/" + _snapshot.HasSecondaryQuota.ToString(), rem5, rem7, resetStr);
             if (!force && key == _lastContentKey) return;
             _lastContentKey = key;
 
@@ -836,16 +854,17 @@ namespace CodexTray
             host.ColumnDefinitions.Clear();
             host.Margin = new Thickness(0);
             bool isLight = pal.IsLight;
-            bool has = snap.HasRateLimits;
+            bool has = snap.HasRateLimits && snap.HasPrimaryQuota;
             double rem5 = snap.Remaining5hPct;
             double rem7 = snap.RemainingWeeklyPct;
+            bool has7 = snap.HasRateLimits && snap.HasSecondaryQuota;
             Color q5Color = has ? Theme.GetQuotaColor(rem5, isLight) : pal.MutedText;
-            Color q7Color = has ? Theme.GetWeeklyColor(rem7, isLight) : pal.MutedText;
+            Color q7Color = has7 ? Theme.GetWeeklyColor(rem7, isLight) : pal.MutedText;
 
-            string pct5 = has ? (Math.Round(rem5).ToString("0") + "%") : "—%";
+            string pct5 = has ? (Math.Round(cfg.ShowUsedQuota ? 100 - rem5 : rem5).ToString("0") + "%") : "—%";
             string resetStr = (has && snap.EffectiveResetEpoch.HasValue)
                 ? CodexMonitor.EpochToLocal(snap.EffectiveResetEpoch.Value).ToString("HH:mm") : "—";
-            string pct7 = has ? (Math.Round(rem7).ToString("0") + "%") : "—%";
+            string pct7 = has7 ? (Math.Round(cfg.ShowUsedQuota ? 100 - rem7 : rem7).ToString("0") + "%") : "—%";
 
             string ps = cfg.GetEffectivePillStyle();
             Color textCol = ps == "light" ? Color.FromRgb(0x11, 0x18, 0x27) : (ps == "dark" ? Color.FromRgb(0xF5, 0xF6, 0xFA) : pal.ValueText);
@@ -919,7 +938,7 @@ namespace CodexTray
 
                 UIElement row2 = BuildStackedPillRow(
                     q7Color,
-                    cfg.ShowLabels ? Loc.T("7д", "7d") : null,
+                    cfg.ShowLabels ? Loc.T("7д", "7d", "7д") : null,
                     cfg.ShowLabels ? pct7 : resetStr, labelCol, textCol);
                 Grid.SetRow(row2, 1);
                 host.Children.Add(row2);
@@ -953,7 +972,7 @@ namespace CodexTray
             if (label != null)
             {
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22) });
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MinWidth = 22 });
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
                 Border bar = new Border
@@ -1019,10 +1038,10 @@ namespace CodexTray
         private void UpdateTooltip()
         {
             string key = string.Format("{0}|{1}|{2}|{3}",
-                Math.Round(_snapshot.Remaining5hPct),
-                Math.Round(_snapshot.RemainingWeeklyPct),
+                (_snapshot.HasPrimaryQuota ? Math.Round(_config.ShowUsedQuota ? 100 - _snapshot.Remaining5hPct : _snapshot.Remaining5hPct).ToString("0") : "—"),
+                (_snapshot.HasSecondaryQuota ? Math.Round(_config.ShowUsedQuota ? 100 - _snapshot.RemainingWeeklyPct : _snapshot.RemainingWeeklyPct).ToString("0") : "—"),
                 _snapshot.EffectiveResetEpoch.HasValue ? _snapshot.EffectiveResetEpoch.Value : 0,
-                Loc.IsRu);
+                Loc.LanguageCode) + "|" + _config.ShowUsedQuota + "|" + _snapshot.HasRateLimits + "|" + (_snapshot.EmptyReason ?? "");
             if (key == _lastTipKey) return;
             _lastTipKey = key;
 
@@ -1038,13 +1057,15 @@ namespace CodexTray
             }
             else
             {
-                text = Loc.T(
-                    string.Format("CodexTray\n5ч лимит: осталось {0:0}%\nНедельный: осталось {1:0}%\nСброс в {2}",
-                        _snapshot.Remaining5hPct, _snapshot.RemainingWeeklyPct,
-                        _snapshot.EffectiveResetEpoch.HasValue ? CodexMonitor.EpochToLocal(_snapshot.EffectiveResetEpoch.Value).ToString("HH:mm:ss") : "—"),
-                    string.Format("CodexTray\n5h limit: {0:0}% left\nWeekly: {1:0}% left\nResets at {2}",
-                        _snapshot.Remaining5hPct, _snapshot.RemainingWeeklyPct,
-                        _snapshot.EffectiveResetEpoch.HasValue ? CodexMonitor.EpochToLocal(_snapshot.EffectiveResetEpoch.Value).ToString("HH:mm:ss") : "—"));
+                text = string.Format(_config.ShowUsedQuota ? Loc.T(
+                    "CodexTray\n5ч лимит: расход {0}\nНедельный расход: {1}\nСброс в {2}",
+                    "CodexTray\n5h used: {0}\nWeekly used: {1}\nResets at {2}",
+                    "CodexTray\nЛіміт 5 год: витрати {0}\nТижневі витрати: {1}\nСкидання о {2}") : Loc.T(
+                    "CodexTray\n5ч лимит: осталось {0}\nНедельный: осталось {1}\nСброс в {2}",
+                    "CodexTray\n5h limit: {0} left\nWeekly: {1} left\nResets at {2}",
+                    "CodexTray\nЛіміт на 5 год: залишилося {0}\nТижневий: залишилося {1}\nСкидання о {2}"),
+                    _snapshot.HasPrimaryQuota ? Math.Round(_config.ShowUsedQuota ? 100 - _snapshot.Remaining5hPct : _snapshot.Remaining5hPct).ToString("0") + "%" : "—", _snapshot.HasSecondaryQuota ? Math.Round(_config.ShowUsedQuota ? 100 - _snapshot.RemainingWeeklyPct : _snapshot.RemainingWeeklyPct).ToString("0") + "%" : "—",
+                    _snapshot.HasPrimaryQuota && _snapshot.EffectiveResetEpoch.HasValue ? CodexMonitor.EpochToLocal(_snapshot.EffectiveResetEpoch.Value).ToString("HH:mm:ss") : "—");
             }
 
             if (_tooltipText != null)

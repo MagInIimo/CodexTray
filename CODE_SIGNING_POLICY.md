@@ -6,8 +6,8 @@
 
 - Source code is fully open in [`src/`](src/).
 - No administrator privileges are required.
-- CodexTray reads local session logs (`%USERPROFILE%\.codex\sessions`) strictly on-device and never uploads conversation contents, tokens, or personal data anywhere.
-- Network access is limited to checking `https://github.com/MagInIimo/CodexTray/releases/latest` (HEAD request) for new release notifications.
+- CodexTray analyzes local session logs (`%USERPROFILE%\.codex\sessions`) on-device. Chat titles and observed token statistics are not uploaded by the monitoring feature.
+- The update feature checks GitHub Releases and downloads updates. The continuation feature uses the installed Codex CLI to read account quota and submit user-configured prompts to selected Codex chats. It does not purchase or redeem credits; the credit toggle gates new dispatches but is not an account-wide spending cap.
 
 ## Verifying Releases
 

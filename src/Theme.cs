@@ -230,14 +230,10 @@ namespace CodexTray
             long m = (seconds % 3600) / 60;
             long s = seconds % 60;
             if (h > 0)
-                return Loc.T(
-                    string.Format("{0} ч {1:00} мин {2:00} с", h, m, s),
-                    string.Format("{0}h {1:00}m {2:00}s", h, m, s));
+                return string.Format(Loc.T("{0} ч {1:00} мин {2:00} с", "{0}h {1:00}m {2:00}s", "{0} год {1:00} хв {2:00} с"), h, m, s);
             if (m > 0)
-                return Loc.T(
-                    string.Format("{0} мин {1:00} с", m, s),
-                    string.Format("{0}m {1:00}s", m, s));
-            return Loc.T(string.Format("{0} с", s), string.Format("{0}s", s));
+                return string.Format(Loc.T("{0} мин {1:00} с", "{0}m {1:00}s", "{0} хв {1:00} с"), m, s);
+            return string.Format(Loc.T("{0} с", "{0}s", "{0} с"), s);
         }
 
         public static string FormatCompactCountdown(long seconds)
@@ -247,7 +243,7 @@ namespace CodexTray
             long m = (seconds % 3600) / 60;
             if (h > 0)
                 return string.Format("{0}:{1:00}", h, m);
-            return Loc.T(string.Format("{0}м", Math.Max(1, m)), string.Format("{0}m", Math.Max(1, m)));
+            return string.Format(Loc.T("{0}м", "{0}m", "{0} хв"), Math.Max(1, m));
         }
     }
 

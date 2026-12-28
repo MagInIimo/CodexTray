@@ -1,47 +1,79 @@
 <p align="center">
-  <a href="README.md">English</a> | <a href="README.ru.md">Русский</a> | <b>Español</b> | <a href="README.pt-BR.md">Português (Brasil)</a>
+  <a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <b>Español</b> · <a href="README.pt-BR.md">Português (Brasil)</a>
 </p>
 
-# CodexTray
-
-**Widget nativo ligero de monitoreo de límites y continuación automática multichat para OpenAI Codex Desktop en Windows 10 / 11.**
+<h1 align="center">CodexTray</h1>
+<p align="center"><b>Controla tus límites. Sigue avanzando.</b></p>
+<p align="center">Un asistente nativo y ligero de Codex Desktop para Windows.</p>
+<p align="center"><b>v2.0.0</b> · Windows 10 / 11 (x64) · 7 idiomas · MIT</p>
+<p align="center">
+  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.0/CodexTray.exe"><b>Descargar v2.0.0</b></a> · <a href="CHANGELOG.md">Novedades</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Notificar un error</a>
+</p>
+<p align="right"><sub>Desarrollado por MagInIimo</sub></p>
 
 <p align="center">
-  <img src="docs/demo.gif" alt="CodexTray demo" width="420" />
+  <img src="docs/popup_en.png" alt="Resumen de CodexTray" width="350" />
+  <img src="docs/popup_auto_en.png" alt="Continuación automática de CodexTray" width="350" />
 </p>
+<p align="center"><sub>Resumen y continuación automática — datos de demostración</sub></p>
 
-![CodexTray (1 fila)](docs/widget_horizontal.png)
+## Novedades de 2.0
 
-![Panel CodexTray](docs/popup_en.png)
+### Tus límites de un vistazo
 
-## Características
+- El resumen muestra la cuota restante de 5 horas, el porcentaje semanal **usado** y las horas de reinicio si están disponibles. La consulta periódica de cuota se realiza por separado de la lectura de registros locales; los datos no disponibles se indican con un guion.
+- La clasificación diaria muestra la proporción de **tokens observados localmente desde la medianoche local**, no la cuota de la cuenta ni los créditos gastados. Registros que faltan, otros dispositivos y ponderación de modelos pueden afectar la cobertura.
+- Nombre e imagen de la mascota seleccionada de Codex cuando están disponibles en la aplicación instalada; si no, icono estándar. Las imágenes no se incluyen en el paquete.
 
-- **Límites en vivo desde `~/.codex/sessions`:** porcentaje restante de 5 horas y semanal, gráfico histórico, cuenta regresiva exacta hasta el reinicio y ajuste automático a `0%` ante `usage_limit_exceeded`.
-- **Continuación automática multichat:** interruptor global **`ON / OFF`** (mantiene los porcentajes en vivo), escaneo de los **60 registros** más recientes (los subagentes no ocultan chats reales), lista limpia de 3 tarjetas con scrollbar fino e icono vectorial, envío seguro **Enter-first** (compatible con borradores y capturas sin tocar el botón de voz), confirmación en el log y modo opcional `CLI queue`.
-- **Experiencia nativa en Windows 10 / 11:** 3 diseños (1 fila, 2 filas, Mini) con tooltip sobre la píldora, fuentes suaves `Ideal`, sincronización con [`TempTray`](https://github.com/MagInIimo/TempTray), colores personalizados, ocultamiento en pantalla completa, compatibilidad con `Win+Shift+S`, tema claro/oscuro, **EN/RU** desde el menú de clic derecho, aviso `↑ Update` y diálogo **♥ Apoyar proyecto**.
+### Continuación bajo tu control
+
+- Selecciona uno o varios chats en una lista compacta con desplazamiento. La vista de destinatarios distingue los que están listos, en espera o pausados, y cambia de altura con una animación.
+- Los modos **Común** e **Individual** conservan borradores por separado. El texto de un solo uso se consume únicamente con una confirmación de entrega correspondiente a su chat; el siguiente texto predeterminado sigue el idioma elegido.
+- Editor multilínea integrado y redimensionable junto al panel, o superpuesto en pantallas estrechas. Crece dentro de los límites de la pantalla; ofrece desplazamiento, contador de caracteres, Listo y Cancelar.
+- **Continuar ahora** omite la espera automática de reinicio, no las comprobaciones de cuota y destinatario. El texto o los adjuntos existentes en el chat verificado tienen prioridad; el texto configurado solo se usa si el campo se confirma vacío. Una entrega incierta no se reintenta a ciegas.
+- **Créditos desactivados por defecto.** Si no se puede verificar la cuota o los créditos permitidos, se interrumpe el envío. Con automatización activa y agotamiento de cuota incluida confirmado explícitamente, se intenta interrumpir turnos activos verificados de los chats seleccionados. No garantiza gasto cero ni limita toda la cuenta u otras aplicaciones.
+
+<p align="center"><img src="docs/side_editor_en.png" alt="Editor integrado de mensajes" width="780" /></p>
+<p align="center"><sub>Editor integrado — datos de demostración</sub></p>
+
+### Widget nativo y discreto
+
+- Tres diseños (una fila, dos filas y compacto), estilos, etiquetas, temas claro/oscuro, ocultación en pantalla completa, compatibilidad DPI e inicio automático opcional.
+- El widget muestra la cuota restante de forma predeterminada. Clic derecho → **Porcentajes del widget → Restante / Usado** cambia ambos porcentajes.
+- Siete idiomas: inglés, ruso, ucraniano, español, portugués brasileño, alemán y francés, con detección según Windows y texto de continuación localizado.
+- Compatible con [TempTray](https://github.com/MagInIimo/TempTray); incluye comprobación de actualizaciones y un interruptor global de continuación automática.
 
 ## Descarga
 
 | Sistema | Entorno | Archivo | Tamaño |
 |---|---|---|---|
-| Windows 10 / 11 (x64) | `.NET Framework 4.8` | [CodexTray.exe](https://github.com/MagInIimo/CodexTray/releases/download/v1.0.13/CodexTray.exe) | ~210 KB |
+| Windows 10 / 11 (x64) | `.NET Framework 4.8` | [CodexTray.exe v2.0.0](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.0/CodexTray.exe) | 420 KiB |
 
-Versión **1.0.13** — consulta el [historial de cambios](CHANGELOG.md) o [todos los lanzamientos](https://github.com/MagInIimo/CodexTray/releases).
+SHA-256: `AF7A8FA65FE578D5A9B41CFB285DFC44AA187377AF584CA7D69EB09AAC2669F7`
 
-## Bueno saber
+Ejecuta el EXE para instalar o actualizar tu copia sin permisos de administrador. Todas las versiones publicadas están en [Releases](https://github.com/MagInIimo/CodexTray/releases).
 
-- Sin dependencias y sin permisos de administrador; se instala en `%LOCALAPPDATA%\Programs\CodexTray\` y se desinstala desde Configuración de Windows (`--uninstall`).
-- Idioma **EN/RU** desde **clic derecho → Language**.
-- Compilación desde código fuente: `powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1`.
-- ¿Encontraste un error? [Abre un issue](https://github.com/MagInIimo/CodexTray/issues).
+## Requisitos y seguridad
+
+- Sin dependencias adicionales a Windows y Codex Desktop. Instalación en `%LOCALAPPDATA%\Programs\CodexTray\`; desinstalación desde las aplicaciones instaladas de Windows o con `--uninstall`.
+- La monitorización lee registros locales y no sube nombres de chats ni estadísticas de tokens. La automatización usa el CLI/servicio local de Codex, verificando el destinatario. Si no está disponible, se pausa; inícialo con `codex app-server daemon start`.
+- Para un chat no cargado, una cuota de cuenta reciente y verificada solo se admite bajo condiciones estrictamente comprobadas del mismo perfil y con saldo de créditos de pago explícitamente cero. Los demás casos inciertos quedan en pausa.
+- CodexTray es un proyecto independiente de código abierto, no un producto oficial de OpenAI. Consulta la [política de compilación y firma](CODE_SIGNING_POLICY.md).
+
+## Compilar y probar
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-offline.ps1
+```
+
+Las pruebas sin conexión usan el código real y datos sintéticos, sin enviar mensajes ni consumir créditos. Historial: [CHANGELOG.md](CHANGELOG.md).
 
 ## Apoyar el proyecto
 
-CodexTray es gratuito y de código abierto. Puedes agradecer mediante la **[página de donaciones](DONATE.md)**.
+CodexTray es gratuito y de código abierto. La [página de donaciones](DONATE.md) permite apoyar el desarrollo sin desbloquear funciones adicionales.
 
-## Proyectos relacionados
-
-- **[TempTray](https://github.com/MagInIimo/TempTray)** — widget nativo de temperatura CPU y GPU para la barra de tareas de Windows 10/11.
+[TempTray](https://github.com/MagInIimo/TempTray) es un widget nativo de temperatura CPU/GPU para la barra de tareas de Windows.
 
 ---
 

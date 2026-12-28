@@ -247,7 +247,7 @@ namespace CodexTray
 
             sp.Children.Add(new TextBlock
             {
-                Text = Loc.T("Установка CodexTray v" + ver, "CodexTray v" + ver + " Setup"),
+                Text = string.Format(Loc.T("Установка CodexTray v{0}", "CodexTray v{0} Setup", "Встановлення CodexTray v{0}"), ver),
                 FontFamily = Theme.DisplayFont,
                 FontSize = 15.5,
                 FontWeight = FontWeights.SemiBold,

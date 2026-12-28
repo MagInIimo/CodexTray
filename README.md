@@ -1,60 +1,79 @@
 <p align="center">
-  <b>English</b> | <a href="README.ru.md">Русский</a> | <a href="README.es.md">Español</a> | <a href="README.pt-BR.md">Português (Brasil)</a>
+  <b>English</b> · <a href="README.ru.md">Русский</a> · <a href="README.es.md">Español</a> · <a href="README.pt-BR.md">Português (Brasil)</a>
 </p>
 
-# CodexTray
-
-**A lightweight native rate-limit monitor and multi-chat auto-continue widget for OpenAI Codex Desktop on Windows 10 / 11.**
+<h1 align="center">CodexTray</h1>
+<p align="center"><b>Know your limits. Keep your chats moving.</b></p>
+<p align="center">A lightweight native Windows companion for Codex Desktop.</p>
+<p align="center"><b>v2.0.0</b> · Windows 10 / 11 (x64) · 7 languages · MIT</p>
+<p align="center">
+  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.0/CodexTray.exe"><b>Download v2.0.0</b></a> · <a href="CHANGELOG.md">What's new</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Report an issue</a>
+</p>
+<p align="right"><sub>Developed by MagInIimo</sub></p>
 
 <p align="center">
-  <img src="docs/demo.gif" alt="CodexTray demo" width="420" />
+  <img src="docs/popup_en.png" alt="CodexTray Overview" width="350" />
+  <img src="docs/popup_auto_en.png" alt="CodexTray Auto-continue" width="350" />
 </p>
+<p align="center"><sub>Overview &amp; Auto-continue — demonstration data</sub></p>
 
-![CodexTray pill (single row)](docs/widget_horizontal.png)
+## What's new in 2.0
 
-![CodexTray pill (two rows)](docs/widget_stacked.png)
+### See the numbers that matter
 
-![CodexTray pill (compact)](docs/widget_compact.png)
+- Overview displays remaining 5-hour quota, weekly **used** quota, reset times where available, and a refreshable account quota check separate from local log polling. Unavailable quotas are shown as a dash.
+- Daily chat ranking shows each chat's share of **locally observed tokens since local midnight**; it is not a measurement of account quota or credit spend. Missing/deleted logs, other devices and model weighting can affect coverage.
+- The selected Codex pet's name and artwork are shown when locally available, otherwise the standard Codex icon. The artwork comes from the installed app and is not bundled.
 
-![CodexTray panel (English)](docs/popup_en.png)
+### Continue on your terms
 
-## What you will find
+- Choose one or several chats in a compact scrollable list. The recipient preview distinguishes ready, waiting and paused chats; its height animates without repositioning the main controls.
+- Choose **Shared** or **Per chat** prompts. Inactive drafts stay saved, and a one-shot prompt is consumed only after a matching delivery confirmation for its chat. The next message defaults to the localized continuation.
+- Edit long prompts in an integrated resizable drawer that opens on the available side (or overlays the panel on narrow screens). It grows within screen bounds and scrolls, with a character count, Done and Cancel.
+- **Continue now** skips the automatic reset delay, but still verifies quota and the selected chat. Existing composer text or attachments take priority when the selected chat and draft are positively verified; the configured fallback is used only when the composer is confirmed empty. Uncertain delivery pauses without blindly retrying.
+- **Credits off by default.** Unknown quota or credit availability blocks new dispatches. When automation is enabled and included quota exhaustion is explicitly confirmed, CodexTray attempts to interrupt verified active turns in selected chats. It cannot guarantee zero spending or control other apps or the entire account.
 
-- **Live Codex limits from `~/.codex/sessions`.** 5-hour remaining `%`, color-coded progress bar, live history sparkline, exact local reset time + countdown, and weekly limit bar with reset date. Snaps straight to `0%` on fresh `usage_limit_exceeded` events.
-- **Smart multi-chat auto-continue.** Pick one or multiple Codex chats via a clean 3-row scrollable checklist (scans the **60 most recent** session logs so subagents never hide regular chats, with smooth `Ideal` fonts, thin hover scrollbar, live status dots, and crisp vector open-in-Codex icons).
-- **Master `ON / OFF` switch.** Turn all auto-continue actions off from the header toggle (or right-click menu) while keeping `5h / 7d` percentages and the chart live.
-- **Safe Enter-first sending.** Handles existing drafts and screenshot cards cleanly without clicking the Voice Chat button, checks the session log to confirm the new turn actually started, restores your cursor, and minimizes Codex back. Optional `CLI queue` mode included.
-- **3 native taskbar layouts.** *1 row*, *2 rows*, or *Mini (Compact)*, with hover tooltip cleanly **above** the pill.
-- **Plays nicely with `TempTray`.** Shares a zero-overlap dock anchor protocol with [`TempTray`](https://github.com/MagInIimo/TempTray), supports custom tray offset (`GapPx`), custom pill backgrounds/opacity/border, and automatic Dark/Light theme switching.
-- **Stays out of your way.** Hides instantaneously in fullscreen games and videos (`Win` / Start / Search stay instant), stays open during `Win+Shift+S` and screenshot overlays, handles DPI changes and `explorer.exe` restarts cleanly.
-- **Extras included.** Update check pill (`↑ Update`), **♥ Support project** dialog with one-click wallet copy, and `HKCU\Run` startup toggle.
+<p align="center"><img src="docs/side_editor_en.png" alt="Resizable integrated prompt editor" width="780" /></p>
+<p align="center"><sub>Integrated prompt editor — demonstration data</sub></p>
+
+### A native widget that stays out of the way
+
+- Three taskbar layouts (single row, two rows, compact), configurable style, labels, dark/light themes, fullscreen hiding, DPI handling and optional Windows autostart.
+- The small widget displays remaining quota by default; change both percentages via **right-click → Widget percentages → Remaining / Used**.
+- Seven UI languages: English, Russian, Ukrainian, Spanish, Brazilian Portuguese, German and French. The default continuation follows the selected language; automatic detection follows Windows.
+- Compatible with [TempTray](https://github.com/MagInIimo/TempTray); built-in update checks and a master Auto-continue switch.
 
 ## Download
 
 | Platform | Runtime | File | Size |
 |---|---|---|---|
-| Windows 10 / 11 (x64) | `.NET Framework 4.8` (built-in) | [CodexTray.exe](https://github.com/MagInIimo/CodexTray/releases/download/v1.0.13/CodexTray.exe) | ~210 KB |
+| Windows 10 / 11 (x64) | `.NET Framework 4.8` (built-in) | [CodexTray.exe v2.0.0](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.0/CodexTray.exe) | 420 KiB |
 
-Version **1.0.13**, see the [changelog](CHANGELOG.md). Run **`CodexTray.exe`** — no administrator rights required; re-running updates your installed copy automatically. All versions are on the [releases page](https://github.com/MagInIimo/CodexTray/releases).
+SHA-256: `AF7A8FA65FE578D5A9B41CFB285DFC44AA187377AF584CA7D69EB09AAC2669F7`
 
-## Good to know
+Run the EXE to install or update your per-user copy. No administrator rights are needed. All published versions are on the [Releases page](https://github.com/MagInIimo/CodexTray/releases).
 
-- No external dependencies and no admin rights required. Installs per-user to `%LOCALAPPDATA%\Programs\CodexTray\` with a Start Menu shortcut and Windows Installed Apps uninstall entry (`--uninstall`).
-- English and Russian are included (auto-detected from Windows). Switch anytime via **right-click → Language**.
-- The composer input box is detected automatically on any screen resolution or DPI.
-- Reading logs is streaming and read-only; no credentials (`auth.json`) are sent anywhere.
-- Built with the built-in Windows compiler: `powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1`.
-- Policy on binaries and code signing: [`CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md).
+## Requirements & safety
 
-Found a bug? [Open an issue](https://github.com/MagInIimo/CodexTray/issues) and mention your Windows version.
+- Native Windows app, no additional dependencies beyond Windows and Codex Desktop; installed to `%LOCALAPPDATA%\Programs\CodexTray\`. Uninstall from Windows Installed Apps or via `--uninstall`.
+- Monitoring reads local logs; it does not upload chat titles or token statistics. Automation uses the installed Codex CLI/local service and verifies destinations. If the daemon is unavailable, dispatch pauses; start it explicitly with `codex app-server daemon start`.
+- A fresh verified account-level quota check may cover an unloaded thread only under narrowly checked same-profile conditions, with paid-credit balance explicitly zero. Other uncertain cases remain paused.
+- CodexTray is an independent, open-source project, not an official OpenAI product. See the [binary and signing policy](CODE_SIGNING_POLICY.md).
 
-## Support the project
+## Build and test
 
-CodexTray is free and open-source. If you enjoy it, you can say thanks with any wallet from the **[donation page](DONATE.md)** (or click **♥** inside the panel). Donations unlock nothing in the app.
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-offline.ps1
+```
 
-## Related projects
+The offline checks exercise production source and synthetic fixtures without sending messages or consuming credits. See [CHANGELOG.md](CHANGELOG.md) for the full release history.
 
-- **[TempTray](https://github.com/MagInIimo/TempTray)** — lightweight native CPU & GPU temperature monitor widget for the Windows 10/11 taskbar (Intel, AMD, NVIDIA, Intel Arc).
+## Support & related projects
+
+CodexTray is free and open-source. If it helps you, the optional [donation page](DONATE.md) supports development; donations unlock no features.
+
+[TempTray](https://github.com/MagInIimo/TempTray) is a lightweight native CPU/GPU temperature widget for the Windows taskbar.
 
 ---
 

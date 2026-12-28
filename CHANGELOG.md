@@ -2,6 +2,33 @@
 
 All notable changes to **CodexTray** from `v1.0.0` onward. Downloads are available on the [releases page](https://github.com/MagInIimo/CodexTray/releases).
 
+## v2.0.0 — 2026-12-28
+
+### New interface
+
+- Overview and Auto-continue tabs, compact two-mode prompt preview, animated selected-recipient list and integrated resizable side drawer. The drawer uses the available side or an overlay on narrow screens, bounded automatic growth, internal scrolling, character count and Done/Cancel.
+- Overview displays remaining 5-hour quota and weekly **used** quota. Missing primary/secondary data is shown independently as a dash; account-quota checking is periodic and separate from local log polling. The taskbar widget defaults to remaining quota, with a context-menu option to display used quota in both windows.
+- Replaced the history graph with the daily chat ranking: share of locally observed tokens since local midnight, not quota or credit spend. Explicitly marks incomplete coverage; model weighting, deleted logs and other devices may be missing.
+- Display the selected local Codex pet's name and installed artwork where available, with a standard icon fallback. No pet artwork is redistributed.
+- Seven UI languages: English, Russian, Ukrainian, Spanish, Brazilian Portuguese, German and French; Windows auto-detection and language-aware default continuation.
+
+### Message automation
+
+- Explicit Shared / Per chat modes with independent stored drafts. The recipient preview distinguishes ready, waiting and paused chats; inactive drafts remain saved but are not dispatched.
+- One-shot text is consumed only after a matching confirmed receipt for its own chat. Long prompts are preserved and oversized Windows command lines are rejected instead of truncating the message.
+- Verified selected-chat composer handling prioritizes existing text and attachments. A configured fallback is used only when the selected chat and its empty composer are positively verified. Uncertain route, composer state or delivery pauses rather than sending or blindly retrying.
+- Manual Continue skips the automatic reset delay while retaining quota and destination checks. Recovered quota states no longer show an obsolete reset wait.
+- UUID-addressed fallback requires a running local Codex daemon; unavailable service pauses without consuming a draft. Start it explicitly using `codex app-server daemon start`.
+
+### Quota and credit protection
+
+- Optional use of credits, off by default. Unknown included quota or permitted credits blocks new dispatches. When automation is enabled and included quota exhaustion is explicitly confirmed, interruption of verified active turns in selected chats is attempted. Best effort, not an account-wide or other-app spending cap.
+- A narrowly verified OpenAI thread in the same profile may use fresh ordinary account quota when the targeted query explicitly reports an unloaded thread and the paid balance is confirmed zero. Other failures remain blocked.
+
+### Validation
+
+- Added offline tests for quota handling, prompt persistence, receipt matching, transport policy, localization, local usage and companion discovery, and UI animation behavior. Run `tests/run-offline.ps1` to exercise synthetic fixtures without external message dispatch.
+
 ## v1.0.13 — 2026-12-28
 
 - **One-click in-app auto-update:** clicking **`↑ Update`** now downloads the latest `CodexTray.exe` straight inside the app (with live `↓ %` progress), verifies `MZ` header, `ProductName`, and version, atomically replaces the running executable, and restarts automatically — without opening GitHub in a browser.

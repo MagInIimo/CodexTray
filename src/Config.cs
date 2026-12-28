@@ -19,6 +19,19 @@ namespace CodexTray
     {
         public long ResetEpoch { get; set; }
         public string CompleteTs { get; set; }
+        public string PendingText { get; set; }
+        public bool PendingExistingDraft { get; set; }
+        public long PendingOffset { get; set; }
+        public bool? PendingPerChat { get; set; }
+        public bool HasPending { get { return PendingExistingDraft || !string.IsNullOrEmpty(PendingText); } }
+    }
+
+    public sealed class BudgetStopRecord
+    {
+        public string TurnId { get; set; }
+        public string StartedTs { get; set; }
+        public string UserTs { get; set; }
+        public long ResetEpoch { get; set; }
     }
 
     public sealed class AppConfig
@@ -29,6 +42,7 @@ namespace CodexTray
         public int GapPx { get; set; }
         public bool HideInFullscreen { get; set; }
         public bool ShowLabels { get; set; }
+        public bool ShowUsedQuota { get; set; }
         public string PillStyle { get; set; } // transparent, subtle, dark, light, custom
         public string PillCustomColor { get; set; }
         public int PillCustomOpacity { get; set; }
@@ -38,7 +52,106 @@ namespace CodexTray
 
         // Codex auto-continue settings
         public List<string> SelectedThreadIds { get; set; }
-        public string Message { get; set; }
+        // A common message is a one-shot template, NOT a global send flag:
+        // one successful destination must not consume a sibling's draft.
+        private readonly object _messageLock = new object();
+        private string _commonMessage = "";
+        private readonly Dictionary<string, string> _threadMessages = new Dictionary<string, string>(StringComparer.Ordinal);
+        private readonly HashSet<string> _confirmedCommon = new HashSet<string>(StringComparer.Ordinal);
+        private volatile bool _allowCredits;
+        private volatile bool _usePerChatMessages;
+        public bool UsePerChatMessages { get { return _usePerChatMessages; } set { _usePerChatMessages = value; } }
+        public bool AllowCredits { get { return _allowCredits; } set { _allowCredits = value; } }
+        // Off-screen previews must never persist synthetic settings into the user's config.
+        internal bool MemoryOnly { get; set; }
+        public string Message { get { return GetCommonMessage(); } set { SetCommonMessage(value); } }
+        private static string DefaultMessage { get { return Loc.T("продолжи", "continue"); } }
+
+        private bool AllSelectedConfirmed()
+        {
+            List<string> selected = SelectedThreadIds;
+            if (selected == null || selected.Count == 0) return false;
+            string[] ids = selected.ToArray();
+            for (int i = 0; i < ids.Length; i++)
+                if (!_confirmedCommon.Contains(ids[i])) return false;
+            return ids.Length > 0;
+        }
+
+        public string GetCommonMessage()
+        {
+            lock (_messageLock)
+                return _commonMessage.Length == 0 || AllSelectedConfirmed() ? DefaultMessage : _commonMessage;
+        }
+
+        public void SetCommonMessage(string message)
+        {
+            lock (_messageLock)
+            {
+                string text = (message ?? "").Trim();
+                if (text == DefaultMessage) text = "";
+                if (_commonMessage == text) return;
+                _commonMessage = text;
+                _confirmedCommon.Clear();
+            }
+        }
+
+        public string GetThreadMessageOverride(string threadId)
+        {
+            lock (_messageLock)
+            {
+                string value;
+                return threadId != null && _threadMessages.TryGetValue(threadId, out value) ? value : null;
+            }
+        }
+
+        public void SetThreadMessage(string threadId, string message)
+        {
+            if (string.IsNullOrWhiteSpace(threadId)) return;
+            lock (_messageLock)
+            {
+                string text = (message ?? "").Trim();
+                if (text.Length == 0) _threadMessages.Remove(threadId);
+                else _threadMessages[threadId] = text;
+            }
+        }
+
+        public string GetMessageForThread(string threadId)
+        {
+            lock (_messageLock)
+            {
+                string value;
+                if (threadId == null) return DefaultMessage;
+                if (UsePerChatMessages) return _threadMessages.TryGetValue(threadId, out value) ? value : DefaultMessage;
+                return _commonMessage.Length > 0 && !_confirmedCommon.Contains(threadId) ? _commonMessage : DefaultMessage;
+            }
+        }
+
+        public void MarkMessageConfirmed(string threadId, string sentMessage)
+        {
+            MarkMessageConfirmed(threadId, sentMessage, UsePerChatMessages);
+        }
+
+        public void MarkMessageConfirmed(string threadId, string sentMessage, bool perChat)
+        {
+            if (string.IsNullOrWhiteSpace(threadId) || string.IsNullOrWhiteSpace(sentMessage)) return;
+            lock (_messageLock)
+            {
+                // The selected mode can change while an earlier send is in flight.
+                // Consume only the source actually dispatched, never a hidden or edited draft.
+                if (perChat)
+                {
+                    string saved;
+                    if (_threadMessages.TryGetValue(threadId, out saved) &&
+                        string.Equals(saved, sentMessage, StringComparison.Ordinal)) _threadMessages.Remove(threadId);
+                    return;
+                }
+                if (_commonMessage.Length == 0 || !string.Equals(_commonMessage, sentMessage, StringComparison.Ordinal)) return;
+                _confirmedCommon.Add(threadId);
+                if (!AllSelectedConfirmed()) return;
+                _commonMessage = "";
+                _confirmedCommon.Clear();
+            }
+        }
         public int BufferSec { get; set; }
         public bool AutoEnabled { get; set; }
         public bool OnlyOnLimit { get; set; }
@@ -48,6 +161,7 @@ namespace CodexTray
         public int OffsetFromBottom { get; set; }
         public bool Calibrated { get; set; }
         public Dictionary<string, SentRecord> SentHistory { get; set; }
+        public Dictionary<string, BudgetStopRecord> BudgetStops { get; set; }
 
         public AppConfig()
         {
@@ -65,7 +179,6 @@ namespace CodexTray
             HistorySize = 60;
 
             SelectedThreadIds = new List<string>();
-            Message = Loc.T("продолжай", "continue");
             BufferSec = 60;
             AutoEnabled = true;
             OnlyOnLimit = true;
@@ -75,6 +188,7 @@ namespace CodexTray
             OffsetFromBottom = 89;
             Calibrated = false;
             SentHistory = new Dictionary<string, SentRecord>();
+            BudgetStops = new Dictionary<string, BudgetStopRecord>();
         }
 
         public string GetEffectivePillStyle()
@@ -129,10 +243,14 @@ namespace CodexTray
 
         public static AppConfig Load()
         {
+            return LoadFrom(GetConfigPath());
+        }
+
+        internal static AppConfig LoadFrom(string path)
+        {
             AppConfig cfg = new AppConfig();
             try
             {
-                string path = GetConfigPath();
                 if (!File.Exists(path)) return cfg;
                 string json = File.ReadAllText(path, Encoding.UTF8);
                 JavaScriptSerializer ser = new JavaScriptSerializer();
@@ -149,6 +267,7 @@ namespace CodexTray
                     cfg.HideInFullscreen = Convert.ToBoolean(dict["HideInFullscreen"]);
                 if (dict.ContainsKey("ShowLabels") && dict["ShowLabels"] != null)
                     cfg.ShowLabels = Convert.ToBoolean(dict["ShowLabels"]);
+                if (dict.ContainsKey("ShowUsedQuota") && dict["ShowUsedQuota"] is bool) cfg.ShowUsedQuota = (bool)dict["ShowUsedQuota"];
                 if (HasStr(dict, "PillStyle")) cfg.PillStyle = Convert.ToString(dict["PillStyle"]);
                 if (HasStr(dict, "PillCustomColor")) cfg.PillCustomColor = Convert.ToString(dict["PillCustomColor"]);
                 if (dict.ContainsKey("PillCustomOpacity") && dict["PillCustomOpacity"] != null)
@@ -161,7 +280,7 @@ namespace CodexTray
 
                 if (dict.ContainsKey("SelectedThreadIds") && dict["SelectedThreadIds"] != null)
                 {
-                    System.Collections.ArrayList arr = dict["SelectedThreadIds"] as System.Collections.ArrayList;
+                    System.Collections.IList arr = dict["SelectedThreadIds"] as System.Collections.IList;
                     if (arr != null)
                     {
                         cfg.SelectedThreadIds = new List<string>();
@@ -173,7 +292,31 @@ namespace CodexTray
                         }
                     }
                 }
-                if (HasStr(dict, "Message")) cfg.Message = Convert.ToString(dict["Message"]);
+                if (dict.ContainsKey("CommonMessage"))
+                    cfg._commonMessage = (dict["CommonMessage"] as string ?? "").Trim();
+                else if (HasStr(dict, "Message"))
+                {
+                    // Legacy releases stored the language-dependent default as literal text.
+                    string old = Convert.ToString(dict["Message"]).Trim();
+                    if (old != "продолжай" && old != "continue") cfg._commonMessage = old;
+                }
+                object field;
+                if (dict.TryGetValue("ThreadMessages", out field))
+                {
+                    Dictionary<string, object> drafts = field as Dictionary<string, object>;
+                    if (drafts != null)
+                        foreach (KeyValuePair<string, object> draft in drafts)
+                            cfg.SetThreadMessage(draft.Key, draft.Value as string);
+                }
+                if (dict.TryGetValue("ConfirmedCommon", out field) && cfg._commonMessage.Length > 0)
+                {
+                    System.Collections.IList confirmed = field as System.Collections.IList;
+                    if (confirmed != null)
+                        foreach (object id in confirmed)
+                            if (id is string && !string.IsNullOrEmpty((string)id)) cfg._confirmedCommon.Add((string)id);
+                }
+                cfg.AllowCredits = dict.TryGetValue("AllowCredits", out field) && field is bool && (bool)field;
+                cfg.UsePerChatMessages = dict.TryGetValue("UsePerChatMessages", out field) ? (field is bool && (bool)field) : cfg._threadMessages.Count > 0;
                 if (dict.ContainsKey("BufferSec") && dict["BufferSec"] != null)
                     cfg.BufferSec = Clamp(Convert.ToInt32(dict["BufferSec"]), 5, 600);
                 if (dict.ContainsKey("AutoEnabled") && dict["AutoEnabled"] != null)
@@ -209,8 +352,30 @@ namespace CodexTray
                                 rec.ResetEpoch = Convert.ToInt64(rv["ResetEpoch"]);
                             if (rv.ContainsKey("CompleteTs") && rv["CompleteTs"] != null)
                                 rec.CompleteTs = Convert.ToString(rv["CompleteTs"]);
+                            if (rv.ContainsKey("PendingText")) rec.PendingText = rv["PendingText"] as string;
+                            if (rv.ContainsKey("PendingExistingDraft") && rv["PendingExistingDraft"] is bool) rec.PendingExistingDraft = (bool)rv["PendingExistingDraft"];
+                            if (rv.ContainsKey("PendingPerChat") && rv["PendingPerChat"] is bool) rec.PendingPerChat = (bool)rv["PendingPerChat"];
+                            if (rv.ContainsKey("PendingOffset") && rv["PendingOffset"] != null)
+                                rec.PendingOffset = Convert.ToInt64(rv["PendingOffset"]);
                             cfg.SentHistory[kv.Key] = rec;
                         }
+                    }
+                }
+                object bs;
+                if (dict.TryGetValue("BudgetStops", out bs) && bs is Dictionary<string, object>)
+                {
+                    foreach (var kv in (Dictionary<string, object>)bs)
+                    {
+                        Guid thread, turn;
+                        var rv = kv.Value as Dictionary<string, object>;
+                        object id, started, user, reset;
+                        if (!Guid.TryParse(kv.Key,out thread) || rv == null || !rv.TryGetValue("TurnId",out id) ||
+                            !Guid.TryParse(id as string,out turn) || !rv.TryGetValue("StartedTs",out started) ||
+                            !rv.TryGetValue("UserTs",out user) || !rv.TryGetValue("ResetEpoch",out reset)) continue;
+                        long epoch;
+                        if (!long.TryParse(Convert.ToString(reset,CultureInfo.InvariantCulture),out epoch)) continue;
+                        cfg.BudgetStops[kv.Key] = new BudgetStopRecord { TurnId=turn.ToString(), StartedTs=started as string,
+                            UserTs=user as string, ResetEpoch=epoch };
                     }
                 }
             }
@@ -224,11 +389,22 @@ namespace CodexTray
 
         public void Save()
         {
+            TrySave();
+        }
+
+        // Sending must fail closed if an in-flight reservation cannot be saved.
+        public bool TrySave()
+        {
+            if (MemoryOnly) return true;
+            return SaveTo(GetConfigPath());
+        }
+
+        internal bool SaveTo(string path)
+        {
             lock (_saveLock)
             {
                 try
                 {
-                    string path = GetConfigPath();
                     string dir = Path.GetDirectoryName(path);
                     if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
                         Directory.CreateDirectory(dir);
@@ -241,6 +417,7 @@ namespace CodexTray
                     dict["GapPx"] = GapPx;
                     dict["HideInFullscreen"] = HideInFullscreen;
                     dict["ShowLabels"] = ShowLabels;
+                    dict["ShowUsedQuota"] = ShowUsedQuota;
                     dict["PillStyle"] = GetEffectivePillStyle();
                     dict["PillCustomColor"] = PillCustomColor ?? "#1A1B24";
                     dict["PillCustomOpacity"] = PillCustomOpacity;
@@ -248,7 +425,15 @@ namespace CodexTray
                     dict["Language"] = Language ?? "auto";
                     dict["HistorySize"] = HistorySize;
                     dict["SelectedThreadIds"] = SelectedThreadIds != null ? new List<string>(SelectedThreadIds) : new List<string>();
-                    dict["Message"] = string.IsNullOrWhiteSpace(Message) ? "continue" : Message;
+                    lock (_messageLock)
+                    {
+                        dict["Message"] = GetCommonMessage(); // older binaries can still read this file
+                        dict["CommonMessage"] = _commonMessage;
+                        dict["ThreadMessages"] = new Dictionary<string, string>(_threadMessages);
+                        dict["ConfirmedCommon"] = new List<string>(_confirmedCommon);
+                        dict["AllowCredits"] = AllowCredits;
+                        dict["UsePerChatMessages"] = UsePerChatMessages;
+                    }
                     dict["BufferSec"] = BufferSec;
                     dict["AutoEnabled"] = AutoEnabled;
                     dict["OnlyOnLimit"] = OnlyOnLimit;
@@ -266,19 +451,29 @@ namespace CodexTray
                             Dictionary<string, object> r = new Dictionary<string, object>();
                             r["ResetEpoch"] = kv.Value.ResetEpoch;
                             r["CompleteTs"] = kv.Value.CompleteTs;
+                            if (kv.Value.HasPending)
+                            {
+                                if (kv.Value.PendingExistingDraft) r["PendingExistingDraft"] = true;
+                                else r["PendingText"] = kv.Value.PendingText;
+                                r["PendingOffset"] = kv.Value.PendingOffset;
+                                if (kv.Value.PendingPerChat.HasValue) r["PendingPerChat"] = kv.Value.PendingPerChat.Value;
+                            }
                             sh[kv.Key] = r;
                         }
                     }
                     dict["SentHistory"] = sh;
+                    dict["BudgetStops"] = BudgetStops;
 
                     string raw = ser.Serialize(dict);
                     string tmp = path + ".tmp";
                     File.WriteAllText(tmp, PrettyPrintJson(raw), new UTF8Encoding(false));
                     if (File.Exists(path)) File.Replace(tmp, path, null);
                     else File.Move(tmp, path);
+                    return true;
                 }
                 catch
                 {
+                    return false;
                 }
             }
         }

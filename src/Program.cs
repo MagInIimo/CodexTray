@@ -30,9 +30,9 @@ namespace CodexTray
                     IconGenerator.Generate(args[1]);
                     return 0;
                 }
-                if (cmd == "--preview" && args.Length >= 2)
+                if ((cmd == "--preview" || cmd == "--preview-local-pet") && args.Length >= 2)
                 {
-                    return RenderPreviews(args[1]);
+                    return RenderPreviews(args[1], cmd == "--preview-local-pet");
                 }
                 if (cmd == "--exit")
                 {
@@ -110,45 +110,25 @@ namespace CodexTray
             return 0;
         }
 
-        private static int RenderPreviews(string outDir)
+        private static int RenderPreviews(string outDir, bool localPet)
         {
             Directory.CreateDirectory(outDir);
             Application app = new Application();
             app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
-            AppConfig cfg = new AppConfig();
-            CodexSnapshot snap = new CodexSnapshot();
-            snap.HasRateLimits = true;
-            snap.Used5hPct = 66;
-            snap.Reset5hEpoch = CodexMonitor.NowEpoch() + 4 * 3600 + 38 * 60;
-            snap.UsedWeeklyPct = 11;
-            snap.ResetWeeklyEpoch = CodexMonitor.NowEpoch() + 6 * 86400;
-            snap.PlanType = "plus";
-            snap.EffectiveResetEpoch = snap.Reset5hEpoch;
-            snap.AnySelectedWorking = true;
-            snap.Remaining5hHistory = new float[] { 98, 94, 89, 86, 82, 75, 70, 65, 59, 53, 47, 41, 34 };
-            snap.Threads.Add(new ThreadInfo { Id = "11111111-1111-1111-1111-111111111111", Title = "Refactor API caching layer", Project = "api-service", State = ThreadStateKind.Working });
-            snap.Threads.Add(new ThreadInfo { Id = "22222222-2222-2222-2222-222222222222", Title = "Build responsive dashboard UI", Project = "web-app", State = ThreadStateKind.Limit5h });
-            snap.Threads.Add(new ThreadInfo { Id = "33333333-3333-3333-3333-333333333333", Title = "Fix database migration script", Project = "backend", State = ThreadStateKind.Completed });
-            cfg.SelectedThreadIds = new List<string> { "11111111-1111-1111-1111-111111111111" };
-
-            // RU Popup
-            Loc.SetLanguage("ru");
-            cfg.Message = "продолжай";
-            PopupWindow popRu = new PopupWindow(cfg, false);
-            popRu.SetUpdateAvailable("v" + UpdateChecker.GetCurrentVersionString(), UpdateChecker.LatestReleasePageUrl);
-            popRu.UpdateSnapshot(snap);
-            popRu.SetLogLine("Отслеживаю 1 чат · сброс в 10:23:26");
-            SaveElementPng((FrameworkElement)popRu.Content, 368, 0, Path.Combine(outDir, "popup_dark.png"));
-
-            // EN Popup
-            Loc.SetLanguage("en");
-            cfg.Message = "continue";
-            PopupWindow popEn = new PopupWindow(cfg, false);
-            popEn.SetUpdateAvailable("v" + UpdateChecker.GetCurrentVersionString(), UpdateChecker.LatestReleasePageUrl);
-            popEn.UpdateSnapshot(snap);
-            popEn.SetLogLine("Monitoring 1 chat · reset at 10:23:26");
-            SaveElementPng((FrameworkElement)popEn.Content, 368, 0, Path.Combine(outDir, "popup_en.png"));
+            // Fixtures only: no user configuration, send transports, polling, or real chat logs.
+            // Explicit local-pet mode is solely for private preview and may read the current pet.
+            CodexPetInfo currentPet = null;
+            if (localPet)
+                try { currentPet = CodexPet.GetCurrent(); } catch { }
+            string[] languages = { "ru", "en", "uk" };
+            foreach (string language in languages)
+            {
+                Loc.SetLanguage(language);
+                RenderPopupPreview(outDir, language, false, false, localPet, currentPet);
+                RenderPopupPreview(outDir, language, true, false, localPet, currentPet);
+                RenderPopupPreview(outDir, language, true, true, localPet, currentPet);
+            }
 
             // Support dialog RU & EN
             Loc.SetLanguage("ru");
@@ -156,13 +136,155 @@ namespace CodexTray
             Loc.SetLanguage("en");
             SaveElementPng((FrameworkElement)PopupWindow.BuildSupportDialogContent(false, null), 486, 0, Path.Combine(outDir, "support_dialog_en.png"));
 
-            // Pills
-            Loc.SetLanguage("en");
+            AppConfig cfg = new AppConfig { MemoryOnly = true };
+            CodexSnapshot snap = CreatePreviewSnapshot();
             SavePillPreview(cfg, snap, WidgetLayoutMode.Horizontal, Path.Combine(outDir, "widget_horizontal.png"));
             SavePillPreview(cfg, snap, WidgetLayoutMode.Stacked, Path.Combine(outDir, "widget_stacked.png"));
             SavePillPreview(cfg, snap, WidgetLayoutMode.Compact, Path.Combine(outDir, "widget_compact.png"));
 
             return 0;
+        }
+
+        private static CodexSnapshot CreatePreviewSnapshot()
+        {
+            long now = CodexMonitor.NowEpoch();
+            CodexSnapshot snap = new CodexSnapshot();
+            snap.HasRateLimits = true;
+            snap.HasPrimaryQuota = true;
+            snap.HasSecondaryQuota = true;
+            snap.OrdinaryUsageAllowed = true;
+            snap.QuotaObservedEpoch = now;
+            snap.SpendControlReached = false;
+            snap.HasCredits = true;
+            snap.UnlimitedCredits = false;
+            snap.CreditBalance = 40m;
+            snap.Used5hPct = 66;
+            snap.Reset5hEpoch = now + 3 * 3600 + 38 * 60;
+            snap.UsedWeeklyPct = 11;
+            snap.ResetWeeklyEpoch = now + 6 * 86400;
+            snap.PlanType = "plus";
+            snap.EffectiveResetEpoch = snap.Reset5hEpoch;
+            snap.AnySelectedLimit5h = true;
+            snap.Remaining5hHistory = new float[] { 98, 94, 89, 86, 82, 75, 70, 65, 59, 53, 47, 41, 34 };
+            snap.Threads.Add(new ThreadInfo
+            {
+                Id = "11111111-1111-1111-1111-111111111111",
+                Title = Loc.T("Оптимизация кэша API", "Optimize API caching", "Оптимізація кешу API"),
+                Project = "api-service", InProgress = true, State = ThreadStateKind.Working
+            });
+            snap.Threads.Add(new ThreadInfo
+            {
+                Id = "22222222-2222-2222-2222-222222222222",
+                Title = Loc.T("Адаптивная панель управления", "Responsive dashboard UI", "Адаптивна панель керування"),
+                Project = "web-app", HitLimit = true, RetryEpoch = snap.Reset5hEpoch, State = ThreadStateKind.Limit5h
+            });
+            snap.Threads.Add(new ThreadInfo
+            {
+                Id = "33333333-3333-3333-3333-333333333333",
+                Title = Loc.T("Исправление миграции БД", "Fix database migration", "Виправлення міграції БД"),
+                Project = "backend", State = ThreadStateKind.Completed
+            });
+            snap.Threads.Add(new ThreadInfo
+            {
+                Id = "44444444-4444-4444-4444-444444444444",
+                Title = Loc.T("Проверка сборки", "Verify build", "Перевірка збірки"),
+                Project = "desktop-app", State = ThreadStateKind.Idle
+            });
+            snap.Threads.Add(new ThreadInfo
+            {
+                Id = "55555555-5555-5555-5555-555555555555",
+                Title = Loc.T("Обновление документации", "Update documentation", "Оновлення документації"),
+                Project = "docs", State = ThreadStateKind.Completed
+            });
+            snap.ChatUsageStartEpoch = new DateTimeOffset(DateTime.Now.Date).ToUnixTimeSeconds();
+            snap.ChatUsageEndEpoch = now + 1;
+            snap.ChatUsageRows = ChatUsage.Calculate(new ChatUsageSample[]
+            {
+                new ChatUsageSample { ThreadId = snap.Threads[0].Id, EventId = "sample-1", UtcEpoch = now - 60, Tokens = 3500000 },
+                new ChatUsageSample { ThreadId = snap.Threads[1].Id, EventId = "sample-2", UtcEpoch = now - 120, Tokens = 2000000 },
+                new ChatUsageSample { ThreadId = snap.Threads[2].Id, EventId = "sample-3", UtcEpoch = now - 180, Tokens = 750000 }
+            }, snap.ChatUsageStartEpoch.Value, snap.ChatUsageEndEpoch.Value, snap.Threads);
+            snap.TotalObservedTokens = 6250000;
+            snap.ChatUsagePartial = true;
+            return snap;
+        }
+
+        private static void RenderPopupPreview(string outDir, string language, bool automation, bool individual,
+            bool localPet, CodexPetInfo currentPet)
+        {
+            // Fresh config and window for every preview, including each message mode.
+            var cfg = new AppConfig { MemoryOnly = true };
+            cfg.Language = language;
+            var snap = CreatePreviewSnapshot();
+            cfg.SelectedThreadIds = new List<string> { snap.Threads[1].Id, snap.Threads[2].Id };
+            cfg.UsePerChatMessages = individual;
+            cfg.SetCommonMessage(Loc.T("Проверь последние изменения и запусти тесты.", "Review the latest changes and run the tests.", "Перевір останні зміни та запусти тести."));
+            cfg.SetThreadMessage(snap.Threads[1].Id, Loc.T(
+                "Продолжи работу над интерфейсом.\n\n1. Проверь адаптивность на мобильных экранах.\n2. Исправь проблемы с расположением элементов.\n3. Добавь проверку для кнопок и форм.\n4. Убедись, что навигация работает с клавиатуры.\n5. Проверь светлую и тёмную темы.\n\nЗапусти тесты и кратко опиши итог проверки.\nНе меняй остальную часть проекта.",
+                "Continue working on the dashboard interface.\n\n1. Check responsive behaviour on mobile screens.\n2. Fix any layout problems.\n3. Add a check for buttons and forms.\n4. Make sure keyboard navigation works.\n5. Verify the light and dark themes.\n\nRun the tests and summarize the results.\nKeep the rest of the project unchanged.",
+                "Продовж роботу над інтерфейсом.\n\n1. Перевір адаптивність на мобільних екранах.\n2. Виправ проблеми з розташуванням елементів.\n3. Додай перевірку кнопок і форм.\n4. Переконайся, що навігація працює з клавіатури.\n5. Перевір світлу та темну теми.\n\nЗапусти тести та коротко опиши результат.\nНе змінюй решту проєкту."));
+            cfg.SetThreadMessage(snap.Threads[2].Id, Loc.T("Проверь миграцию и отчёт.", "Review the database migration and report.", "Перевір міграцію та звіт."));
+            PopupWindow popup = new PopupWindow(cfg, false);
+            // Deliberately show a generic preview pet, not a customer's selected local companion.
+            popup.SetPetPreview(localPet ? currentPet : new CodexPetInfo
+            {
+                Id = "demo-preview",
+                Name = Loc.T("Демо-питомец", "Demo pet", "Демо-улюбленець"),
+                Icon = MakePreviewPetIcon()
+            });
+            popup.UpdateSnapshot(snap);
+            if (automation) popup.SelectAutomationTab(true);
+            string name = !automation ? (language == "ru" ? "popup_dark.png" : "popup_" + language + ".png")
+                : "popup_" + (individual ? "individual_" : "auto_") + language + ".png";
+            string popupPath = Path.Combine(outDir, name);
+            SaveElementPng((FrameworkElement)popup.Content, 408, 0, popupPath);
+            if (automation)
+            {
+                string suffix = individual ? language : "short_" + language;
+                string editorPath = Path.Combine(outDir, "prompt_editor_" + suffix + ".png");
+                string prompt = individual ? cfg.GetMessageForThread(snap.Threads[1].Id) : cfg.GetCommonMessage();
+                double editorWidth = prompt.Length > 500 ? 650 : prompt.Length > 180 ? 540 : 440;
+                int lines = 0;
+                foreach (string line in prompt.Replace("\r", "").Split('\n')) lines += Math.Max(1, (line.Length + 69) / 70);
+                double editorHeight = Math.Max(230, Math.Min(510, 145 + lines * 21));
+                SaveElementPng(popup.BuildPromptEditorPreview(), editorWidth, editorHeight, editorPath);
+                popup.OpenPromptEditorPreview(false);
+                SaveElementPng((FrameworkElement)popup.Content, popup.Width, 0, Path.Combine(outDir, "side_editor_" + suffix + ".png"));
+                popup.ClosePromptEditor(false);
+                popup.OpenPromptEditorPreview(true);
+                SaveElementPng((FrameworkElement)popup.Content, popup.Width, 0, Path.Combine(outDir, "side_editor_left_" + suffix + ".png"));
+                popup.ClosePromptEditor(false);
+            }
+        }
+
+        private static void ComposeSidePreview(string popupPath, string editorPath, string outPath)
+        {
+            using (var left = new System.Drawing.Bitmap(popupPath))
+            using (var right = new System.Drawing.Bitmap(editorPath))
+            using (var canvas = new System.Drawing.Bitmap(left.Width - 2 + right.Width, Math.Max(left.Height, 12 + right.Height)))
+            {
+                using (var graphics = System.Drawing.Graphics.FromImage(canvas))
+                {
+                    graphics.Clear(System.Drawing.Color.Transparent);
+                    graphics.DrawImageUnscaled(left, 0, 0);
+                    graphics.DrawImageUnscaled(right, left.Width - 2, 12);
+                }
+                canvas.Save(outPath, System.Drawing.Imaging.ImageFormat.Png);
+            }
+        }
+
+        private static ImageSource MakePreviewPetIcon()
+        {
+            var group = new DrawingGroup();
+            group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(0x33, 0xD4, 0xC5)), null,
+                Geometry.Parse("M 2,12 L 3,2 10,7 Q 16,4 22,7 L 29,2 30,12 Q 34,29 16,30 Q -2,29 2,12 Z")));
+            var ink = new SolidColorBrush(Color.FromRgb(0x15, 0x29, 0x36));
+            group.Children.Add(new GeometryDrawing(ink, null, new EllipseGeometry(new Point(11, 17), 2, 2)));
+            group.Children.Add(new GeometryDrawing(ink, null, new EllipseGeometry(new Point(21, 17), 2, 2)));
+            group.Children.Add(new GeometryDrawing(null, new Pen(ink, 1.5), Geometry.Parse("M 12,22 Q 16,26 20,22")));
+            var image = new DrawingImage(group);
+            image.Freeze();
+            return image;
         }
 
         private static void SavePillPreview(AppConfig cfg, CodexSnapshot snap, WidgetLayoutMode mode, string outPath)
@@ -224,7 +346,7 @@ namespace CodexTray
         private bool _widgetVisible;
         private bool _popupPositionedOnce;
         private bool _sending;
-        private bool _shuttingDown;
+        private volatile bool _shuttingDown;
         private int _pollingFlag;
         private int _checkingUpdateFlag;
         private string _foundUpdateTag;
@@ -246,14 +368,20 @@ namespace CodexTray
         private bool _wasLeftDown;
         private bool _wasRightDown;
         private bool _wasMidDown;
+        private bool _promptEditorWasOpen;
         private int _lastX = int.MinValue;
         private int _lastY = int.MinValue;
         private int _lastW = int.MinValue;
         private int _lastH = int.MinValue;
         private DateTime _lastPollUtc = DateTime.MinValue;
-        private readonly object _retryLock = new object();
-        private readonly Dictionary<string, long> _retryAfterEpoch = new Dictionary<string, long>();
-        private readonly Dictionary<string, int> _retryCount = new Dictionary<string, int>();
+        private long? _observedResetEpoch;
+        private long? _observedResetAtEpoch;
+        private long _nextReceiptCheck;
+        private bool _checkingReceipts;
+        private bool _checkingRunningStops;
+        private readonly Dictionary<string, long> _nextRunningStopCheck = new Dictionary<string, long>();
+        private readonly Dictionary<string, KeyValuePair<string,int>> _runningStopAttempts = new Dictionary<string, KeyValuePair<string,int>>();
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> _transportRetryAfter = new System.Collections.Concurrent.ConcurrentDictionary<string, long>();
 
         public CodexTrayApp()
         {
@@ -276,6 +404,7 @@ namespace CodexTray
             WireWidgetEvents(_widget);
 
             _popup.LayoutChanged += delegate { _widget.ApplyConfigChanges(); PositionWidget(true); PositionPopup(); };
+            _popup.SizeChanged += delegate { if (_popup.IsVisible) PositionPopup(); };
             _popup.SettingsChanged += delegate { _widget.ApplyConfigChanges(); PositionWidget(false); };
             _popup.RefreshThreadsRequested += delegate { DoPoll(true); };
             _popup.SelectCodexFolderRequested += ShowSelectCodexFolder;
@@ -334,13 +463,7 @@ namespace CodexTray
 
         public int Run()
         {
-            _lastSnapshot = _monitor.Poll(_config, true);
-            if ((_config.SelectedThreadIds == null || _config.SelectedThreadIds.Count == 0) && _lastSnapshot.Threads.Count > 0)
-            {
-                _config.SelectedThreadIds = new List<string> { _lastSnapshot.Threads[0].Id };
-                _config.Save();
-                _lastSnapshot = _monitor.Poll(_config, false);
-            }
+            // Show immediately; quota verification may contact the local Codex service.
             _widget.UpdateSnapshot(_lastSnapshot);
             _widget.Show();
             PositionWidget(true);
@@ -361,6 +484,7 @@ namespace CodexTray
             _tbHookProc = OnTaskbarWinEvent;
             EnsureTaskbarHooks();
 
+            DoPoll(true);
             _pollTimer.Start();
             _posTimer.Start();
             _updateTimer.Start();
@@ -504,178 +628,516 @@ namespace CodexTray
             });
         }
 
+        internal static bool IsAutoRecipient(AppConfig cfg, ThreadInfo ti, CodexSnapshot snap)
+        {
+            if (cfg == null || ti == null || snap == null || !cfg.AutoEnabled ||
+                cfg.SelectedThreadIds == null || !cfg.SelectedThreadIds.Contains(ti.Id) ||
+                ti.InProgress || ti.State == ThreadStateKind.Working) return false;
+            if (cfg.OnlyOnLimit && !ti.HitLimit && ti.State != ThreadStateKind.Limit5h && GetMatchingBudgetStop(cfg,ti) == null) return false;
+            if (ti.State == ThreadStateKind.OldLimit) return false;
+            return true;
+        }
+
+        internal static bool ShouldCheckRunningStop(AppConfig cfg, ThreadInfo ti, CodexSnapshot snap, long now)
+        {
+            return cfg != null && ti != null && cfg.AutoEnabled && !cfg.AllowCredits &&
+                cfg.SelectedThreadIds != null && cfg.SelectedThreadIds.Contains(ti.Id) &&
+                ti.InProgress && ti.State == ThreadStateKind.Working && CodexMonitor.IsOrdinaryUsageBlocked(snap,now);
+        }
+
+        internal static BudgetStopRecord GetMatchingBudgetStop(AppConfig cfg, ThreadInfo ti)
+        {
+            BudgetStopRecord stopped;
+            return cfg != null && ti != null && cfg.BudgetStops != null && cfg.BudgetStops.TryGetValue(ti.Id,out stopped) &&
+                !string.IsNullOrEmpty(stopped.StartedTs) && !string.IsNullOrEmpty(stopped.UserTs) &&
+                stopped.StartedTs == ti.LastStartedTs && stopped.UserTs == ti.LastUserMsgTs ? stopped : null;
+        }
+
+        // A reset is an event, never a timer firing once for each completed turn.
+        internal static long? DueWindow(AppConfig cfg, ThreadInfo ti, CodexSnapshot snap, long now, long? observedResetEpoch, long? observedResetAtEpoch = null)
+        {
+            if (!IsAutoRecipient(cfg, ti, snap) || !CodexMonitor.CanDispatch(snap, cfg.AllowCredits, now)) return null;
+            BudgetStopRecord stopped = GetMatchingBudgetStop(cfg,ti);
+            if (stopped != null)
+            {
+                // Acknowledged stops must actually end as an interruption, never restart an unrelated completion.
+                if (ti.State != ThreadStateKind.Aborted || stopped.ResetEpoch <= 0 || !CodexMonitor.CanDispatch(snap,false,now)) return null;
+                long readyAt = observedResetEpoch.HasValue && observedResetAtEpoch.HasValue &&
+                    Math.Abs((double)observedResetEpoch.Value - stopped.ResetEpoch) <= 600 ? observedResetAtEpoch.Value : stopped.ResetEpoch;
+                if (now < readyAt + cfg.BufferSec || now - readyAt > 6 * 3600) return null;
+                return stopped.ResetEpoch;
+            }
+            bool paid = cfg.AllowCredits && ti.HitLimit && CodexMonitor.CanUseCreditsNow(snap, now);
+            if (paid)
+            {
+                return ti.RetryEpoch ?? snap.Reset5hEpoch ?? snap.ResetWeeklyEpoch;
+            }
+            if (snap.WeeklyBlocked) return null;
+            // A live window change can occur before a previously announced retry clock. Use its
+            // stable old-window identity for dedupe, and its actual observed time for the buffer.
+            bool useObserved = observedResetEpoch.HasValue && (!ti.RetryEpoch.HasValue ||
+                Math.Abs((double)ti.RetryEpoch.Value - observedResetEpoch.Value) <= 600);
+            if (!useObserved && observedResetEpoch.HasValue && observedResetAtEpoch.HasValue && ti.HitLimit)
+            {
+                DateTimeOffset ended;
+                useObserved = DateTimeOffset.TryParse(ti.LastCompleteTs,out ended) && ended.ToUnixTimeSeconds() <= observedResetAtEpoch.Value;
+            }
+            if (ti.State == ThreadStateKind.LongLimit && !useObserved) return null;
+            long? eff = useObserved ? observedResetEpoch : ti.RetryEpoch ?? CodexMonitor.ComputeEffectiveReset(ti, snap);
+            long? ready = useObserved ? observedResetAtEpoch ?? observedResetEpoch : eff;
+            if (!eff.HasValue || !ready.HasValue || now < ready.Value + cfg.BufferSec) return null;
+            // Do not dispatch for an ancient window when opening the tray after an extended absence.
+            if (now - ready.Value > 6 * 3600) return null;
+            return eff;
+        }
+
+        internal static bool AlreadyAttempted(SentRecord record, long window)
+        {
+            return record != null && (record.HasPending ||
+                (record.ResetEpoch > 0 && Math.Abs((double)record.ResetEpoch - window) <= 600));
+        }
+
+        internal static bool MaySubmitReserved(AppConfig cfg, string id, bool automatic, CodexSnapshot snap, long now,
+                                               SentRecord expected = null)
+        {
+            if (cfg == null || cfg.SelectedThreadIds == null || !cfg.SelectedThreadIds.Contains(id) ||
+                (automatic && !cfg.AutoEnabled) || !CodexMonitor.CanDispatch(snap, cfg.AllowCredits, now)) return false;
+            if (expected == null) return true;
+            SentRecord current;
+            return cfg.SentHistory != null && cfg.SentHistory.TryGetValue(id, out current) && ReferenceEquals(current, expected) &&
+                (expected.PendingExistingDraft || (expected.PendingPerChat == cfg.UsePerChatMessages &&
+                string.Equals(expected.PendingText, cfg.GetMessageForThread(id), StringComparison.Ordinal)));
+        }
+
+        internal static bool RestoreUnsubmittedReservation(AppConfig cfg, string id, SentRecord expected, SentRecord previous)
+        {
+            SentRecord current;
+            if (cfg == null || cfg.SentHistory == null || expected == null ||
+                !cfg.SentHistory.TryGetValue(id, out current) || !ReferenceEquals(current, expected)) return false;
+            if (previous == null) cfg.SentHistory.Remove(id);
+            else cfg.SentHistory[id] = previous;
+            if (cfg.TrySave()) return true;
+            // If disk still contains the reservation, retain it in memory too: never lose our duplicate safeguard.
+            cfg.SentHistory[id] = expected;
+            return false;
+        }
+
+        private SentRecord Previous(string id)
+        {
+            SentRecord found;
+            return _config.SentHistory != null && _config.SentHistory.TryGetValue(id, out found) ? found : null;
+        }
+
+        private static string CreditPauseText()
+        {
+            return Loc.T("Пауза: доступная квота или разрешённые кредиты не подтверждены.",
+                         "Paused: included quota or permitted credits could not be verified.",
+                         "Пауза: доступну квоту або дозволені кредити не підтверджено.");
+        }
+
         private void ApplyPollSnapshot(CodexSnapshot snap)
         {
+            long now = CodexMonitor.NowEpoch();
+            _observedResetEpoch = snap.ObservedResetWindowEpoch;
+            _observedResetAtEpoch = snap.ObservedResetAtEpoch;
             _lastSnapshot = snap;
             _widget.UpdateSnapshot(snap);
             if (_popup.IsVisible) _popup.UpdateSnapshot(snap);
+            CheckRunningBudgetStops(snap, now);
+            if (_sending) return;
 
-            if (_sending || !_config.AutoEnabled || snap.WeeklyBlocked) return;
-            long now = CodexMonitor.NowEpoch();
-            HashSet<string> sel = new HashSet<string>(_config.SelectedThreadIds ?? new List<string>());
+            CheckDelayedReceipts(snap, now);
+            if (_popup.IsPromptEditorOpen || !_config.AutoEnabled || !CodexMonitor.CanDispatch(snap, _config.AllowCredits, now)) return;
             List<ThreadInfo> ready = new List<ThreadInfo>();
-
-            for (int i = 0; i < snap.Threads.Count; i++)
+            foreach (ThreadInfo ti in snap.Threads)
             {
-                ThreadInfo ti = snap.Threads[i];
-                if (!sel.Contains(ti.Id)) continue;
-                if (ti.InProgress || ti.State == ThreadStateKind.LongLimit) continue;
-                if (_config.OnlyOnLimit && ti.State != ThreadStateKind.Limit5h) continue;
-
-                long? eff = CodexMonitor.ComputeEffectiveReset(ti, snap);
-                if (!eff.HasValue || now < eff.Value + _config.BufferSec) continue;
-
+                long? window = DueWindow(_config, ti, snap, now, _observedResetEpoch, _observedResetAtEpoch);
                 long retryAfter;
-                int attempts;
-                lock (_retryLock)
-                {
-                    if (_retryAfterEpoch.TryGetValue(ti.Id, out retryAfter) && now < retryAfter) continue;
-                    if (_retryCount.TryGetValue(ti.Id, out attempts) && attempts >= 3) continue;
-                }
-
-                SentRecord prev;
-                if (_config.SentHistory != null && _config.SentHistory.TryGetValue(ti.Id, out prev))
-                {
-                    bool sameWindow = Math.Abs(prev.ResetEpoch - eff.Value) <= 600;
-                    bool same = sameWindow && (
-                        (!string.IsNullOrEmpty(ti.LastCompleteTs) && prev.CompleteTs == ti.LastCompleteTs) ||
-                        string.IsNullOrEmpty(ti.LastCompleteTs));
-                    if (same) continue;
-                }
-                ready.Add(ti);
+                if (_transportRetryAfter.TryGetValue(ti.Id, out retryAfter) && now < retryAfter) continue;
+                if (window.HasValue && !AlreadyAttempted(Previous(ti.Id), window.Value)) ready.Add(ti);
             }
+            if (ready.Count > 0) TriggerBatchSend(ready, true);
+        }
 
-            if (ready.Count > 0)
+        private void CheckRunningBudgetStops(CodexSnapshot snap, long now)
+        {
+            if (_checkingRunningStops || !_config.AutoEnabled || _config.AllowCredits || !CodexMonitor.IsOrdinaryUsageBlocked(snap,now)) return;
+            var targets = new List<ThreadInfo>();
+            foreach (ThreadInfo ti in snap.Threads)
             {
-                TriggerBatchSend(ready, Loc.T("сброс 5ч лимита", "5h limit reset"), true, snap);
+                long retry;
+                if (ShouldCheckRunningStop(_config,ti,snap,now) && GetMatchingBudgetStop(_config,ti) == null &&
+                    (!_nextRunningStopCheck.TryGetValue(ti.Id,out retry) || now >= retry)) targets.Add(ti);
             }
+            if (targets.Count == 0) return;
+            _checkingRunningStops = true;
+            ThreadPool.QueueUserWorkItem(delegate {
+                try
+                {
+                    foreach (ThreadInfo ti in targets)
+                    {
+                        if (_shuttingDown) break;
+                        string submittedTurn = null;
+                        RunningStopResult result = CodexMonitor.TryInterruptRunningThread(ti, delegate(string turn, CodexSnapshot spend, Action write)
+                        {
+                            bool requested = false;
+                            if (_shuttingDown) return false;
+                            ThreadInfo latest = _monitor.RefreshSingleThread(ti);
+                            if (latest == null || !latest.InProgress || latest.LastStartedTs != ti.LastStartedTs || latest.LastUserMsgTs != ti.LastUserMsgTs) return false;
+                            _widget.Dispatcher.Invoke(new Action(delegate {
+                                if (_shuttingDown || !ShouldCheckRunningStop(_config,ti,spend,CodexMonitor.NowEpoch())) return;
+                                BudgetStopRecord known;
+                                if (_config.BudgetStops.TryGetValue(ti.Id,out known) && known.TurnId == turn) return;
+                                KeyValuePair<string,int> attempt;
+                                int count = _runningStopAttempts.TryGetValue(ti.Id,out attempt) && attempt.Key == turn ? attempt.Value : 0;
+                                if (count >= 3) return;
+                                _runningStopAttempts[ti.Id] = new KeyValuePair<string,int>(turn,count+1);
+                                submittedTurn = turn;
+                                write();
+                                requested = true;
+                            }));
+                            return requested;
+                        });
+                        if (_shuttingDown) break;
+                        _widget.Dispatcher.Invoke(new Action(delegate {
+                            _nextRunningStopCheck[ti.Id] = CodexMonitor.NowEpoch() + (result == RunningStopResult.Unconfirmed ? 30 : 15);
+                            if (result == RunningStopResult.Requested && submittedTurn != null)
+                            {
+                                long reset = (snap.WeeklyBlocked ? snap.ResetWeeklyEpoch : snap.Reset5hEpoch) ?? 0;
+                                _config.BudgetStops[ti.Id] = new BudgetStopRecord { TurnId=submittedTurn, StartedTs=ti.LastStartedTs, UserTs=ti.LastUserMsgTs, ResetEpoch=reset };
+                                _config.TrySave();
+                                SetLog(Loc.T("Запрошена остановка из-за лимита: ","Quota stop requested: ","Запитано зупинку через ліміт: ") + Short(ti.Title));
+                            }
+                            else if (result == RunningStopResult.Unconfirmed)
+                                SetLog(Loc.T("Лимит: остановка не подтверждена: ","Quota stop could not be confirmed: ","Ліміт: зупинку не підтверджено: ") + Short(ti.Title));
+                        }));
+                    }
+                }
+                finally
+                {
+                    if (!_shuttingDown) _widget.Dispatcher.BeginInvoke(new Action(delegate { _checkingRunningStops = false; }));
+                }
+            });
         }
 
         private void TriggerManualSend()
         {
-            if (_sending) return;
-            HashSet<string> sel = new HashSet<string>(_config.SelectedThreadIds ?? new List<string>());
+            if (_sending || _popup.IsPromptEditorOpen) return;
             List<ThreadInfo> targets = new List<ThreadInfo>();
-            for (int i = 0; i < _lastSnapshot.Threads.Count; i++)
-            {
-                if (sel.Contains(_lastSnapshot.Threads[i].Id))
-                    targets.Add(_lastSnapshot.Threads[i]);
-            }
+            if (_config.SelectedThreadIds != null)
+                foreach (ThreadInfo ti in _lastSnapshot.Threads)
+                    if (_config.SelectedThreadIds.Contains(ti.Id) && !ti.InProgress) targets.Add(ti);
             if (targets.Count == 0)
             {
-                _popup.SetLogLine(Loc.T("Отметь галочкой хотя бы один чат", "Select at least one chat first"));
+                _popup.SetLogLine(Loc.T("Выбери хотя бы один неработающий чат.", "Select at least one chat that is not running.",
+                                        "Вибери хоча б один чат, у якому зараз не виконується завдання."));
                 return;
             }
-            TriggerBatchSend(targets, Loc.T("ручной запуск", "manual trigger"), false, _lastSnapshot);
+            TriggerBatchSend(targets, false);
         }
 
-        private void TriggerBatchSend(List<ThreadInfo> targets, string reason, bool recordHistory, CodexSnapshot snapForEpochs)
+        internal static bool HasReceipt(ThreadInfo ti, SentRecord rec)
+        {
+            return rec != null && rec.HasPending && (rec.PendingExistingDraft
+                ? DraftTransport.HasNewDraftReceipt(ti, rec.PendingOffset)
+                : CodexMonitor.HasNewUserMessage(ti, rec.PendingOffset, rec.PendingText));
+        }
+
+        private void ConfirmReceipt(ThreadInfo ti, SentRecord rec)
+        {
+            if (!ReferenceEquals(rec, Previous(ti.Id)) || !rec.HasPending) return;
+            if (!rec.PendingExistingDraft) _config.MarkMessageConfirmed(ti.Id, rec.PendingText, rec.PendingPerChat ?? _config.UsePerChatMessages);
+            rec.PendingExistingDraft = false;
+            rec.PendingText = null;
+            rec.PendingOffset = 0;
+            rec.PendingPerChat = null;
+            bool saved = _config.TrySave();
+            if (_popup.IsVisible) _popup.UpdateSnapshot(_lastSnapshot);
+            SetLog((saved
+                ? Loc.T("✔ Доставка подтверждена: ", "✔ Delivery confirmed: ", "✔ Доставку підтверджено: ")
+                : Loc.T("Доставлено, но не удалось сохранить настройки: ", "Delivered, but settings could not be saved: ",
+                        "Доставлено, але не вдалося зберегти налаштування: ")) + Short(ti.Title));
+        }
+
+        private void CheckDelayedReceipts(CodexSnapshot snap, long now)
+        {
+            if (_checkingReceipts || now < _nextReceiptCheck) return;
+            _nextReceiptCheck = now + 10;
+            var jobs = new List<KeyValuePair<ThreadInfo, SentRecord>>();
+            foreach (ThreadInfo ti in snap.Threads)
+            {
+                SentRecord rec = Previous(ti.Id);
+                if (rec != null && rec.HasPending)
+                    jobs.Add(new KeyValuePair<ThreadInfo, SentRecord>(ti, rec));
+            }
+            if (jobs.Count == 0) return;
+            _checkingReceipts = true;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    foreach (var job in jobs)
+                    {
+                        if (_shuttingDown) break;
+                        ThreadInfo ti = job.Key;
+                        SentRecord rec = job.Value;
+                        if (HasReceipt(ti, rec))
+                            _widget.Dispatcher.BeginInvoke(new Action(delegate { ConfirmReceipt(ti, rec); }));
+                    }
+                }
+                finally
+                {
+                    if (!_shuttingDown) _widget.Dispatcher.BeginInvoke(new Action(delegate { _checkingReceipts = false; }));
+                }
+            });
+        }
+
+        private static long GetReceiptOffset(ThreadInfo ti)
+        {
+            try { return new FileInfo(ti.FilePath).Length; } catch { return -1; }
+        }
+
+        // Reserve on disk BEFORE invoking the transport. If the process crashes or Codex
+        // acknowledges late, never blindly resend. One failed chat cannot consume another's text.
+        private void TriggerBatchSend(List<ThreadInfo> targets, bool automatic)
         {
             if (_sending || targets.Count == 0) return;
             _sending = true;
             _popup.SetSendingState(true);
-            string msg = string.IsNullOrWhiteSpace(_config.Message) ? Loc.T("продолжай", "continue") : _config.Message.Trim();
-            string method = _config.SendMethod ?? "ui";
-            SetLog(Loc.T("Отправляю «" + msg + "» (" + reason + ")…", "Sending \"" + msg + "\" (" + reason + ")…"));
-
             ThreadPool.QueueUserWorkItem(delegate
             {
-                for (int i = 0; i < targets.Count; i++)
+                try
                 {
-                    ThreadInfo ti = targets[i];
-                    ThreadInfo before = _monitor.RefreshSingleThread(ti);
-                    string prevStarted = before.LastStartedTs;
-                    string prevUserMsg = before.LastUserMsgTs;
-                    string completeTs = before.LastCompleteTs;
-
-                    bool ok = method == "cli"
-                        ? CodexMonitor.SendViaCli(_codexExe, ti, msg, SetLog)
-                        : CodexMonitor.SendViaUi(ti, _config, msg, SetLog, _monitor, before);
-
-                    if (!ok)
+                    foreach (ThreadInfo listed in targets)
                     {
-                        int n = 0;
-                        lock (_retryLock)
+                        if (_shuttingDown) break;
+                        try { DispatchOne(listed, automatic); }
+                        catch { SetLog(Loc.T("Не удалось проверить отправку: ", "Could not verify send: ",
+                                             "Не вдалося перевірити надсилання: ") + Short(listed.Title)); }
+                        finally
                         {
-                            _retryCount.TryGetValue(ti.Id, out n);
-                            n++;
-                            _retryCount[ti.Id] = n;
-                            _retryAfterEpoch[ti.Id] = CodexMonitor.NowEpoch() + 60;
-                        }
-                        SetLog(n >= 3
-                            ? (Loc.T("✖ Остановлено после 3 попыток: ", "✖ Stopped after 3 retries: ") + Short(ti.Title))
-                            : (Loc.T(string.Format("✖ Ошибка ({0}/3), повтор через 60с: ", n), string.Format("✖ Failed ({0}/3), retry in 60s: ", n)) + Short(ti.Title)));
-                        continue;
-                    }
-
-                    // Strictly verify whether Codex actually received the message (user_message OR task_started)
-                    bool confirmed = false;
-                    long deadline = CodexMonitor.NowEpoch() + 18;
-                    while (CodexMonitor.NowEpoch() < deadline)
-                    {
-                        if (_shuttingDown) return;
-                        Thread.Sleep(1200);
-                        ThreadInfo after = _monitor.RefreshSingleThread(ti);
-                        bool gotStarted = !string.IsNullOrEmpty(after.LastStartedTs) && after.LastStartedTs != prevStarted;
-                        bool gotUserMsg = !string.IsNullOrEmpty(after.LastUserMsgTs) && after.LastUserMsgTs != prevUserMsg;
-                        if (gotStarted || gotUserMsg)
-                        {
-                            confirmed = true;
-                            break;
+                            // Bound retries even when the global poll allows sending but this thread's
+                            // permission, receipt log, reservation or transport preflight is unavailable.
+                            // Explicit manual sends still bypass this automatic backoff.
+                            _transportRetryAfter[listed.Id] = CodexMonitor.NowEpoch() + 60;
                         }
                     }
-
-                    if (!confirmed)
-                    {
-                        int n = 0;
-                        lock (_retryLock)
-                        {
-                            _retryCount.TryGetValue(ti.Id, out n);
-                            n++;
-                            _retryCount[ti.Id] = n;
-                            _retryAfterEpoch[ti.Id] = CodexMonitor.NowEpoch() + 60;
-                        }
-                        SetLog(n >= 2
-                            ? (Loc.T("✖ Не подтверждено (2 попытки): ", "✖ Not confirmed (2 tries): ") + Short(ti.Title))
-                            : (Loc.T("⚠ Не подтверждено, повтор через 60с: ", "⚠ Not confirmed, retrying in 60s: ") + Short(ti.Title)));
-                        continue;
-                    }
-
-                    lock (_retryLock)
-                    {
-                        _retryCount.Remove(ti.Id);
-                        _retryAfterEpoch.Remove(ti.Id);
-                    }
-                    string doneId = ti.Id;
-                    string doneTitle = ti.Title;
-                    if (recordHistory)
-                    {
-                        long? tiEff = CodexMonitor.ComputeEffectiveReset(ti, snapForEpochs);
-                        long doneReset = tiEff.HasValue ? tiEff.Value : CodexMonitor.NowEpoch();
-                        string doneComplete = completeTs;
-                        _widget.Dispatcher.BeginInvoke(new Action(delegate
-                        {
-                            SentRecord rec = new SentRecord();
-                            rec.ResetEpoch = doneReset;
-                            rec.CompleteTs = doneComplete;
-                            if (_config.SentHistory == null) _config.SentHistory = new Dictionary<string, SentRecord>();
-                            _config.SentHistory[doneId] = rec;
-                            _config.Save();
-                        }));
-                    }
-
-                    SetLog(Loc.T("✔ Отправлено и подтверждено: ", "✔ Sent & confirmed: ") + Short(doneTitle));
-                    Thread.Sleep(500);
                 }
-
-                if (_shuttingDown) return;
-                _widget.Dispatcher.BeginInvoke(new Action(delegate
+                finally
                 {
-                    _sending = false;
-                    _popup.SetSendingState(false);
-                    DoPoll(true);
-                }));
+                    if (!_shuttingDown) _widget.Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        _sending = false;
+                        _popup.SetSendingState(false);
+                        DoPoll(true);
+                    }));
+                }
             });
+        }
+
+        private void DispatchOne(ThreadInfo ti, bool automatic)
+        {
+            // Poll after the previous target finished; credit availability and window state can change mid-batch.
+            CodexSnapshot fresh = _monitor.Poll(_config, false);
+            ThreadInfo candidate = fresh.Threads.Find(delegate(ThreadInfo t) { return t.Id == ti.Id; });
+            if (candidate == null) return;
+            if (!CodexMonitor.RefreshSpendPermission(fresh, candidate)) { SetLog(CreditPauseText()); return; }
+            bool eligible = false;
+            _widget.Dispatcher.Invoke(new Action(delegate
+            {
+                long now = CodexMonitor.NowEpoch();
+                if (_shuttingDown || _popup.IsPromptEditorOpen || !MaySubmitReserved(_config, candidate.Id, automatic, fresh, now)) return;
+                long? window = DueWindow(_config, candidate, fresh, now, _observedResetEpoch, _observedResetAtEpoch);
+                SentRecord old = Previous(candidate.Id);
+                if (HasReceipt(candidate, old)) { ConfirmReceipt(candidate, old); return; }
+                if (automatic && (!window.HasValue || AlreadyAttempted(old, window.Value))) return;
+                if (old != null && old.HasPending)
+                {
+                    if (automatic || MessageBox.Show(_popup,
+                        Loc.T("Предыдущая отправка в этот чат не подтверждена. Повтор может создать дубль. Отправить ещё раз?",
+                              "The last send to this chat was not confirmed. Retrying may create a duplicate. Send again?",
+                              "Попереднє надсилання в цей чат не підтверджено. Повтор може створити дублікат. Надіслати ще раз?"),
+                        Short(candidate.Title), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                }
+                eligible = true;
+            }));
+            if (!eligible) return;
+            using (DraftTarget draft = DraftTransport.Probe(candidate, SetLog, !automatic))
+            {
+                if (draft.State == DraftState.Unknown)
+                {
+                    SetLog(Loc.T("Пауза: не удалось безопасно проверить выбранный чат и его черновик: ",
+                        "Paused: could not safely verify the selected chat and its draft: ",
+                        "Пауза: не вдалося безпечно перевірити вибраний чат і його чернетку: ") + Short(candidate.Title));
+                    return;
+                }
+                DispatchVerifiedDraft(candidate, automatic, fresh, draft);
+            }
+        }
+
+        private void DispatchVerifiedDraft(ThreadInfo candidate, bool automatic, CodexSnapshot fresh, DraftTarget draft)
+        {
+            bool existing = draft.State == DraftState.Occupied;
+            if (!existing && !CodexMonitor.IsQueueAvailable(candidate))
+            {
+                SetLog(Loc.T("Пауза: локальная служба Codex недоступна. Запустите codex app-server daemon start.",
+                             "Paused: local Codex daemon unavailable. Run codex app-server daemon start.",
+                             "Пауза: локальна служба Codex недоступна. Запустіть codex app-server daemon start."));
+                return;
+            }
+            if (!CodexMonitor.RefreshSpendPermission(fresh, candidate)) { SetLog(CreditPauseText()); return; }
+            ThreadInfo before = _monitor.RefreshSingleThread(candidate);
+            if (before == null || before.InProgress || _shuttingDown) return;
+            long offset = GetReceiptOffset(candidate);
+            if (offset < 0) { SetLog(Loc.T("Нет журнала для проверки доставки: ", "Cannot verify receipt; no log: ",
+                                            "Немає журналу для перевірки доставки: ") + Short(candidate.Title)); return; }
+            SentRecord reservation = null;
+            SentRecord previousReservation = null;
+            string msg = null, method = null;
+            _widget.Dispatcher.Invoke(new Action(delegate
+            {
+                long now = CodexMonitor.NowEpoch();
+                if (_shuttingDown || _config.SelectedThreadIds == null || !_config.SelectedThreadIds.Contains(candidate.Id) ||
+                    (automatic && !_config.AutoEnabled)) return;
+                if (!CodexMonitor.CanDispatch(fresh, _config.AllowCredits, now))
+                {
+                    SetLog(CreditPauseText());
+                    return;
+                }
+                long? window = DueWindow(_config, candidate, fresh, now, _observedResetEpoch, _observedResetAtEpoch);
+                SentRecord old = Previous(candidate.Id);
+                if (automatic && (!window.HasValue || AlreadyAttempted(old, window.Value))) return;
+                if (old != null && old.HasPending)
+                {
+                    if (HasReceipt(candidate, old))
+                    {
+                        ConfirmReceipt(candidate, old);
+                        return;
+                    }
+                    if (automatic) return;
+                }
+                // The retry dialog is modal and may have remained open while Codex accepted the old message.
+                if (HasReceipt(candidate, old))
+                {
+                    ConfirmReceipt(candidate, old);
+                    return;
+                }
+                if (_shuttingDown || _popup.IsPromptEditorOpen || !MaySubmitReserved(_config, candidate.Id, automatic, fresh, CodexMonitor.NowEpoch()))
+                {
+                    SetLog(CreditPauseText());
+                    return;
+                }
+                offset = GetReceiptOffset(candidate);
+                if (offset < 0) return;
+                msg = existing ? null : _config.GetMessageForThread(candidate.Id);
+                if (!existing && string.IsNullOrWhiteSpace(msg)) return;
+                if (!existing && !CodexMonitor.IsQueueMessageLengthValid(candidate, msg))
+                {
+                    SetLog(Loc.T("Сообщение слишком длинное для команды Codex. Сократите текст или разбейте его на части; черновик сохранён.",
+                                 "Message is too long for the Codex command. Shorten it or split it into parts; your draft is kept.",
+                                 "Повідомлення задовге для команди Codex. Скоротіть текст або поділіть на частини; чернетку збережено."));
+                    return;
+                }
+                method = _config.SendMethod ?? "ui";
+                SentRecord rec = new SentRecord { ResetEpoch = window ?? (old != null ? old.ResetEpoch : 0L),
+                    CompleteTs = before.LastCompleteTs, PendingText = msg, PendingExistingDraft = existing, PendingOffset = offset, PendingPerChat = _config.UsePerChatMessages };
+                if (_config.SentHistory == null) _config.SentHistory = new Dictionary<string, SentRecord>();
+                _config.SentHistory[candidate.Id] = rec;
+                if (!_config.TrySave())
+                {
+                    if (old == null) _config.SentHistory.Remove(candidate.Id);
+                    else _config.SentHistory[candidate.Id] = old;
+                    SetLog(Loc.T("Отправка отменена: не удалось сохранить очередь.", "Send cancelled: could not save the queue.",
+                                 "Надсилання скасовано: не вдалося зберегти чергу."));
+                    return;
+                }
+                reservation = rec;
+                previousReservation = old;
+            }));
+            if (reservation == null) return;
+            // The transport performs its readiness probe before invoking this callback. Serialize
+            // the final authorization and actual Process.Start on the settings/UI thread: no UI
+            // edit can revoke permission or change the draft in between these two operations.
+            Func<ProcessStartInfo, Process> startAuthorized = delegate(ProcessStartInfo psi)
+            {
+                if (_shuttingDown) return null;
+                ThreadInfo latest = _monitor.RefreshSingleThread(candidate);
+                if (latest == null || latest.InProgress || latest.LastUserMsgTs != before.LastUserMsgTs) return null;
+                Process started = null;
+                _widget.Dispatcher.Invoke(new Action(delegate
+                {
+                    if (_shuttingDown || _popup.IsPromptEditorOpen || !MaySubmitReserved(_config, candidate.Id, automatic, fresh, CodexMonitor.NowEpoch(), reservation)) return;
+                    // Set the receipt boundary after the readiness probe so unrelated earlier
+                    // log events cannot confirm this new queue invocation.
+                    long latestOffset = GetReceiptOffset(candidate);
+                    if (latestOffset < 0 || latestOffset < offset) return;
+                    if (latestOffset != offset)
+                    {
+                        long original = reservation.PendingOffset;
+                        reservation.PendingOffset = latestOffset;
+                        if (!_config.TrySave()) { reservation.PendingOffset = original; return; }
+                        offset = latestOffset;
+                    }
+                    if (_shuttingDown || _popup.IsPromptEditorOpen || !MaySubmitReserved(_config, candidate.Id, automatic, fresh, CodexMonitor.NowEpoch(), reservation)) return;
+                    if (!DraftTransport.Verify(draft, DraftState.Empty)) return;
+                    started = Process.Start(psi);
+                    if (started == null) throw new InvalidOperationException("Queue launch returned no process.");
+                }));
+                return started;
+            };
+            Func<Action, bool> invokeAuthorized = delegate(Action invoke)
+            {
+                if (_shuttingDown || !CodexMonitor.RefreshSpendPermission(fresh, candidate)) return false;
+                ThreadInfo latest = _monitor.RefreshSingleThread(candidate);
+                if (latest == null || latest.InProgress || latest.LastUserMsgTs != before.LastUserMsgTs) return false;
+                bool authorized = false;
+                _widget.Dispatcher.Invoke(new Action(delegate
+                {
+                    if (_shuttingDown || _popup.IsPromptEditorOpen || !MaySubmitReserved(_config, candidate.Id, automatic, fresh, CodexMonitor.NowEpoch(), reservation)) return;
+                    long latestOffset = GetReceiptOffset(candidate);
+                    if (latestOffset < offset || latestOffset < 0) return;
+                    if (latestOffset != offset)
+                    {
+                        long original = reservation.PendingOffset;
+                        reservation.PendingOffset = latestOffset;
+                        if (!_config.TrySave()) { reservation.PendingOffset = original; return; }
+                        offset = latestOffset;
+                    }
+                    if (!MaySubmitReserved(_config, candidate.Id, automatic, fresh, CodexMonitor.NowEpoch(), reservation)) return;
+                    authorized = true;
+                    invoke();
+                }));
+                return authorized;
+            };
+            QueueSubmission result = existing ? DraftTransport.TryInvoke(draft, invokeAuthorized, SetLog) : method == "cli"
+                ? CodexMonitor.SendViaCli(_codexExe, candidate, msg, SetLog, startAuthorized)
+                : CodexMonitor.SendViaUi(candidate, _config, msg, SetLog, _monitor, before, startAuthorized);
+            if (result == QueueSubmission.NotSubmitted)
+            {
+                if (!_shuttingDown) _widget.Dispatcher.Invoke(new Action(delegate
+                {
+                    RestoreUnsubmittedReservation(_config, candidate.Id, reservation, previousReservation);
+                }));
+                SetLog(Loc.T("Отправка отменена до запуска; текст сохранён: ", "Send cancelled before launch; draft kept: ",
+                             "Надсилання скасовано до запуску; чернетку збережено: ") + Short(candidate.Title));
+                return;
+            }
+            bool submitted = result == QueueSubmission.Accepted;
+            long deadline = CodexMonitor.NowEpoch() + (submitted ? 18 : 0);
+            do
+            {
+                if (_shuttingDown) return;
+                if (HasReceipt(candidate, reservation))
+                {
+                    _widget.Dispatcher.Invoke(new Action(delegate { ConfirmReceipt(candidate, reservation); }));
+                    return;
+                }
+                if (!submitted) break;
+                Thread.Sleep(650);
+            } while (CodexMonitor.NowEpoch() <= deadline);
+            SetLog(Loc.T("Нет подтверждения; автоматического повтора не будет: ",
+                         "No receipt; will not automatically retry: ",
+                         "Немає підтвердження; автоматичного повтору не буде: ") + Short(candidate.Title));
         }
 
         private void SetLog(string msg)
@@ -754,6 +1216,7 @@ namespace CodexTray
 
         private void PositionPopup()
         {
+            if (_popup.IsPromptEditorOpen) return;
             IntPtr taskbarHwnd;
             Interop.RECT tbRect, trayRect;
             if (!Interop.TryGetTaskbarAnchors(out taskbarHwnd, out tbRect, out trayRect)) return;
@@ -776,12 +1239,16 @@ namespace CodexTray
             if (pw <= 10) pw = 368;
             if (ph <= 10) ph = 640;
 
-            double tbLeftDip = tbRect.Left / scale;
-            double tbRightDip = tbRect.Right / scale;
-            double tbTopDip = tbRect.Top / scale;
+            // Clamp the changing-height popup to the taskbar monitor's usable rectangle
+            // after tab changes and message-editor resizing (also handles taskbar at the top).
+            var work = System.Windows.Forms.Screen.FromHandle(taskbarHwnd).WorkingArea;
+            double workLeftDip = work.Left / scale;
+            double workRightDip = work.Right / scale;
+            double workTopDip = work.Top / scale;
+            double workBottomDip = work.Bottom / scale;
 
             // Align popup card directly above the CodexTray pill (matching TempTray!), compensating for 12px shadow margin
-            double left = tbRightDip - pw - 8;
+            double left = workRightDip - pw - 8;
             if (_widget != null)
             {
                 IntPtr wHwnd = new System.Windows.Interop.WindowInteropHelper(_widget).Handle;
@@ -789,11 +1256,12 @@ namespace CodexTray
                 if (wHwnd != IntPtr.Zero && Interop.GetWindowRect(wHwnd, out wr) && wr.Right > wr.Left && wr.Bottom <= tbRect.Bottom + 10)
                     left = (wr.Right / scale) - pw + 12;
             }
-            if (left + pw > tbRightDip - 4) left = tbRightDip - pw - 4;
-            if (left < tbLeftDip + 2) left = tbLeftDip + 2;
+            if (left + pw > workRightDip - 4) left = workRightDip - pw - 4;
+            if (left < workLeftDip + 2) left = workLeftDip + 2;
 
-            double top = tbTopDip - ph + 6;
-            if (top < 6) top = 6;
+            bool taskbarAtTop = tbRect.Bottom <= work.Top + 2;
+            double top = taskbarAtTop ? workTopDip + 2 : workBottomDip - ph;
+            top = Math.Max(workTopDip + 2, Math.Min(top, workBottomDip - ph));
 
             if (Math.Abs(_popup.Left - left) > 0.5) _popup.Left = left;
             if (Math.Abs(_popup.Top - top) > 0.5) _popup.Top = top;
@@ -843,6 +1311,8 @@ namespace CodexTray
 
         private void ClosePopup()
         {
+            // Do not hide the integrated editor or discard an in-progress edit.
+            if (_popup.IsPromptEditorOpen) return;
             _dismissTimer.Stop();
             if (_popup.IsVisible)
             {
@@ -856,6 +1326,18 @@ namespace CodexTray
         private void CheckPopupDismiss(object sender, EventArgs e)
         {
             if (!_popup.IsVisible) { _dismissTimer.Stop(); return; }
+            if (_popup.IsPromptEditorOpen) { _promptEditorWasOpen = true; return; }
+            if (_promptEditorWasOpen)
+            {
+                _promptEditorWasOpen = false;
+                _popupOpenedUtc = DateTime.UtcNow;
+                _wasLeftDown = (Interop.GetAsyncKeyState(Interop.VK_LBUTTON) & 0x8000) != 0;
+                _wasRightDown = (Interop.GetAsyncKeyState(Interop.VK_RBUTTON) & 0x8000) != 0;
+                _wasMidDown = (Interop.GetAsyncKeyState(Interop.VK_MBUTTON) & 0x8000) != 0;
+                _popupOpenedFg = Interop.GetForegroundWindow();
+                PositionPopup();
+                return;
+            }
             if ((Interop.GetAsyncKeyState(Interop.VK_ESCAPE) & 0x8000) != 0) { ClosePopup(); return; }
 
             // Foreground switch dismiss with 260ms grace (TempTray v1.4.4 fix); keep open during screenshot tools!
@@ -919,7 +1401,7 @@ namespace CodexTray
                         {
                             if (!_shuttingDown)
                             {
-                                _popup.SetUpdateProgress(false, "↑ Update");
+                                _popup.SetUpdateProgress(false, null);
                                 _popup.SetLogLine(Loc.T("Ошибка обновления: ", "Update failed: ") + (err ?? "network"));
                             }
                         }));
@@ -934,7 +1416,7 @@ namespace CodexTray
                         {
                             if (!_shuttingDown)
                             {
-                                _popup.SetUpdateProgress(false, "↑ Update");
+                                _popup.SetUpdateProgress(false, null);
                                 _popup.SetLogLine(Loc.T("Не удалось применить: ", "Install failed: ") + (replErr ?? "error"));
                             }
                         }));
@@ -955,7 +1437,7 @@ namespace CodexTray
                     {
                         if (!_shuttingDown)
                         {
-                            _popup.SetUpdateProgress(false, "↑ Update");
+                            _popup.SetUpdateProgress(false, null);
                             _popup.SetLogLine(Loc.T("Ошибка обновления: ", "Update failed: ") + ex.Message);
                         }
                     }));
