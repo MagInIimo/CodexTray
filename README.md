@@ -5,9 +5,9 @@
 <h1 align="center">CodexTray</h1>
 <p align="center"><b>Know your limits. Keep your chats moving.</b></p>
 <p align="center">A lightweight native Windows companion for Codex Desktop.</p>
-<p align="center"><b>v2.0.3</b> · Windows 10 / 11 (x64) · 7 languages · MIT</p>
+<p align="center"><b>v2.0.4</b> · Windows 10 / 11 (x64) · 7 languages · MIT</p>
 <p align="center">
-  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.3/CodexTray.exe"><b>Download v2.0.3</b></a> · <a href="CHANGELOG.md">What's new</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Report an issue</a>
+  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.4/CodexTray.exe"><b>Download v2.0.4</b></a> · <a href="CHANGELOG.md">What's new</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Report an issue</a>
 </p>
 <p align="right"><sub>Developed by MagInIimo</sub></p>
 
@@ -19,7 +19,7 @@
 
 ## What's new in 2.0
 
-**v2.0.3:** fixes false pauses for verified empty composers, waits for draft and attachment readiness, and prevents duplicate automatic continuation of the same completed turn. Passed 515 offline assertions; the next live quota-reset auto-send is still pending.
+**v2.0.4:** restores the correct historical retry window from a verified time-only limit response, recognizes the current empty-composer padding character, and removes unrelated mouse-focus dependence without relaxing chat identity or credit/duplicate guards. Passed 540 offline assertions and native window checks; a real stopped chat resumed automatically after quota reset with one confirmed request and credits disabled.
 
 ### See the numbers that matter
 
@@ -49,7 +49,7 @@
 
 | Platform | Runtime | File | Size |
 |---|---|---|---|
-| Windows 10 / 11 (x64) | `.NET Framework 4.8` (built-in) | [CodexTray.exe v2.0.3](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.3/CodexTray.exe) | 444 KiB |
+| Windows 10 / 11 (x64) | `.NET Framework 4.8` (built-in) | [CodexTray.exe v2.0.4](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.4/CodexTray.exe) | 446 KiB |
 
 SHA-256: `E3C78D0A86CB9440C7B9ED00194D9847A58276CAF453733C81A60D6F610119DD`
 

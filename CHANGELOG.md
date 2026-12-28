@@ -2,6 +2,13 @@
 
 All notable changes to **CodexTray** from `v1.0.0` onward. Downloads are available on the [releases page](https://github.com/MagInIimo/CodexTray/releases).
 
+## v2.0.4 — 2026-12-28
+
+- Recover the original primary quota reset from a time-only usage-limit reply only when the exact stopped turn is corroborated by near-completion typed Codex quota windows. Separate quota buckets and later readings cannot replace that historical identity. Unknown, stale, ambiguous or denied permission remains fail-closed.
+- Recognize a single whitespace padding character only inside the exact verified empty ProseMirror structure. A real draft, attachment, pending operation or unverified control remains protected; the voice action is never invoked as Send.
+- Exact selected chat/active composer and queue identity, instead of unrelated mouse focus, determine readiness. Native window restoration remains best-effort and does not override user interaction.
+- Validation: 540 offline assertions, native window animation/scroll checks and a real post-reset auto-continuation after the updated widget started. Exactly one new request and confirmed receipt, credits disabled; no manual submission. Future reset scenarios and app layout changes may still require verification.
+
 ## v2.0.3 — 2026-12-28
 
 - Recognize the native voice placeholder as a positively verified empty composer without invoking the voice action. Continue to require the exact selected chat, a blank provider value and empty editor structure, no stored draft or unknown attachment, and permission to use ordinary quota.

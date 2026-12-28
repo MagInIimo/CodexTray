@@ -133,6 +133,11 @@ namespace CodexTray
             public string LastCompleteTs;
             public string LastCompleteErrMsg;
             public string LastCompleteErrCode;
+            // Retry identity belongs to this completion, not the newest quota read later.
+            public long? LastCompleteRetryEpoch;
+            public DateTime? ExactQuotaTs;
+            public double? ExactPrimaryUsed, ExactSecondaryUsed;
+            public long? ExactPrimaryReset, ExactSecondaryReset;
             public string LastAbortedTs;
             public string LastUserMsgTs;
             public string FirstUserText;
@@ -500,7 +505,7 @@ namespace CodexTray
                 bool inProgress = startedDt.HasValue && (!endedDt.HasValue || startedDt.Value > endedDt.Value);
                 bool endedByComplete = !inProgress && completeDt.HasValue && endedDt.HasValue && completeDt.Value == endedDt.Value;
                 bool hitLimit = endedByComplete && IsUsageLimitError(entry.LastCompleteErrCode, entry.LastCompleteErrMsg);
-                long? retryEpoch = hitLimit ? ParseRetryEpoch(entry.LastCompleteErrMsg) : null;
+                long? retryEpoch = hitLimit ? entry.LastCompleteRetryEpoch : null;
 
                 ThreadInfo ti = new ThreadInfo();
                 ti.Id = tid;
@@ -1124,6 +1129,29 @@ namespace CodexTray
                 {
                     Dictionary<string, object> rl = (Dictionary<string, object>)pl["rate_limits"];
                     DateTime? rlDt = ParseIsoUtc(ts);
+                    // Independently bind both complete typed windows from this very event.
+                    // Missing/malformed latest values invalidate the evidence; do not mix
+                    // primary and secondary values retained from different token reports.
+                    string limitId=Val(rl,"limit_id") as string;
+                    // The server also emits a separate premium bucket, sometimes
+                    // null/null immediately before task_complete. It is not a new
+                    // ordinary Codex window and must not overwrite that evidence.
+                    // An incomplete *Codex* report, or unknown bucket with windows,
+                    // does invalidate; never combine partial values.
+                    bool ordinary=string.Equals(limitId,"codex",StringComparison.OrdinalIgnoreCase);
+                    if (ordinary || (string.IsNullOrEmpty(limitId) && (Val(rl,"primary")!=null || Val(rl,"secondary")!=null)))
+                    {
+                        entry.ExactQuotaTs = null;
+                        entry.ExactPrimaryUsed = entry.ExactSecondaryUsed = null;
+                        entry.ExactPrimaryReset = entry.ExactSecondaryReset = null;
+                        double pUsed, sUsed; long pReset, sReset;
+                        if (ordinary && rlDt.HasValue && TryExactWindow(Val(rl,"primary") as Dictionary<string,object>,300,out pUsed,out pReset) &&
+                            TryExactWindow(Val(rl,"secondary") as Dictionary<string,object>,10080,out sUsed,out sReset))
+                        {
+                            entry.ExactQuotaTs=rlDt; entry.ExactPrimaryUsed=pUsed; entry.ExactPrimaryReset=pReset;
+                            entry.ExactSecondaryUsed=sUsed; entry.ExactSecondaryReset=sReset;
+                        }
+                    }
                     bool hasData = false;
                     if (rl.ContainsKey("primary") && rl["primary"] is Dictionary<string, object>)
                     {
@@ -1165,6 +1193,7 @@ namespace CodexTray
                         entry.LastCompleteTs = ts;
                         entry.LastCompleteErrCode = null;
                         entry.LastCompleteErrMsg = null;
+                        entry.LastCompleteRetryEpoch = null;
                         if (pl.ContainsKey("error") && pl["error"] is Dictionary<string, object>)
                         {
                             Dictionary<string, object> err = (Dictionary<string, object>)pl["error"];
@@ -1173,6 +1202,10 @@ namespace CodexTray
                             if (err.ContainsKey("message") && err["message"] != null)
                                 entry.LastCompleteErrMsg = Convert.ToString(err["message"]);
                         }
+                        if (IsUsageLimitError(entry.LastCompleteErrCode,entry.LastCompleteErrMsg))
+                            entry.LastCompleteRetryEpoch = ParseRetryEpoch(entry.LastCompleteErrMsg) ??
+                                RecoverTimeOnlyRetry(entry.LastCompleteErrCode,entry.LastCompleteErrMsg,ParseIsoUtc(ts),
+                                    entry.ExactQuotaTs,entry.ExactPrimaryUsed,entry.ExactPrimaryReset,entry.ExactSecondaryUsed,entry.ExactSecondaryReset);
                     }
                     else if (pt == "turn_aborted")
                     {
@@ -1208,6 +1241,47 @@ namespace CodexTray
             if (DateTimeOffset.TryParse(ts, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out dto))
                 return dto.UtcDateTime;
             return null;
+        }
+
+        private static bool TryExactNumber(object obj,out double value)
+        {
+            value=0;
+            if (!(obj is int || obj is long || obj is double || obj is decimal || obj is float)) return false;
+            value=Convert.ToDouble(obj,CultureInfo.InvariantCulture);
+            return !double.IsNaN(value) && !double.IsInfinity(value);
+        }
+
+        private static bool TryExactWindow(Dictionary<string,object> d,int minutes,out double used,out long reset)
+        {
+            used=0; reset=0; double window, epoch;
+            if (d==null || !TryExactNumber(Val(d,"used_percent"),out used) || used<0 || used>100 ||
+                !TryExactNumber(Val(d,"window_minutes"),out window) || window!=minutes ||
+                !TryExactNumber(Val(d,"resets_at"),out epoch) || epoch<=0 || epoch>253402300799d || epoch!=Math.Floor(epoch)) return false;
+            reset=(long)epoch; return true;
+        }
+
+        // The server may show only "try again at 1:28 PM". Never invent its date
+        // from the current clock or the new account window. Corroborate that local
+        // minute with both typed quota windows observed immediately before this
+        // exact usage-limit completion in the same rollout. No observed historical
+        // evidence -> no inferred retry. Weekly exhaustion is not a primary reset.
+        internal static long? RecoverTimeOnlyRetry(string code,string message,DateTime? completed,DateTime? observed,
+            double? primaryUsed,long? primaryReset,double? secondaryUsed,long? secondaryReset)
+        {
+            if (code!="usage_limit_exceeded" || string.IsNullOrEmpty(message) || !completed.HasValue || !observed.HasValue ||
+                observed.Value>completed.Value || (completed.Value-observed.Value).TotalSeconds>120 ||
+                !primaryUsed.HasValue || double.IsNaN(primaryUsed.Value) || primaryUsed.Value<99 || primaryUsed.Value>100 ||
+                !secondaryUsed.HasValue || double.IsNaN(secondaryUsed.Value) || secondaryUsed.Value<0 || secondaryUsed.Value>=99 ||
+                !primaryReset.HasValue || !secondaryReset.HasValue) return null;
+            long completedEpoch=(long)(completed.Value-new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc)).TotalSeconds;
+            if (primaryReset.Value<=completedEpoch || primaryReset.Value-completedEpoch>6*3600 || secondaryReset.Value<=completedEpoch) return null;
+            Match m=Regex.Match(message,@"\btry again at\s+(\d{1,2}):(\d{2})\s*(AM|PM)\b",RegexOptions.IgnoreCase);
+            if (!m.Success) return null;
+            int hour=int.Parse(m.Groups[1].Value,CultureInfo.InvariantCulture),minute=int.Parse(m.Groups[2].Value,CultureInfo.InvariantCulture);
+            if (hour<1 || hour>12 || minute<0 || minute>59) return null;
+            hour=hour%12+(m.Groups[3].Value.Equals("PM",StringComparison.OrdinalIgnoreCase)?12:0);
+            DateTime local=DateTimeOffset.FromUnixTimeSeconds(primaryReset.Value).LocalDateTime;
+            return local.Hour==hour && local.Minute==minute ? primaryReset : null;
         }
 
         private static long? ParseRetryEpoch(string msg)

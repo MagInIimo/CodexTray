@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -704,6 +704,61 @@ namespace CodexTray
             samples=(List<ChatUsageSample>)usage.GetValue(entry);sum=0;foreach(var x in samples)sum+=x.Tokens;
             Check(sum==40&&samples.Count==2,"Replayed non-adjacent token reports are counted only once");
         }
+        static void HistoricalRetryEvidence()
+        {
+            // Exact synthetic analogue of the observed time-only completion. The
+            // date comes from this rollout's typed quota, never the current clock.
+            long reset=1798453693, end=reset-4*3600-23*60;
+            DateTime dt=DateTimeOffset.FromUnixTimeSeconds(end).UtcDateTime;
+            string msg="You have hit your usage limit. Try again at "+DateTimeOffset.FromUnixTimeSeconds(reset).LocalDateTime.ToString("h:mm tt",CultureInfo.InvariantCulture)+".";
+            string code="usage_limit_exceeded";
+            Func<string,string,DateTime?,DateTime?,double?,long?,double?,long?,long?> retry=CodexMonitor.RecoverTimeOnlyRetry;
+            Check(retry(code,msg,dt,dt.AddSeconds(-1),99,reset,31,reset+6*86400)==reset,"Same-rollout near-exhausted typed primary reset corroborates time only");
+            Check(!retry(code,msg,dt,dt.AddSeconds(1),99,reset,31,reset+6*86400).HasValue,"Future quota observation cannot attest completion");
+            Check(!retry(code,msg,dt,dt.AddSeconds(-121),99,reset,31,reset+6*86400).HasValue,"Old quota observation cannot attest completion");
+            Check(!retry(code,msg,dt,dt.AddSeconds(-1),98,reset,31,reset+6*86400).HasValue,"Primary not exhausted enough");
+            Check(!retry(code,msg,dt,dt.AddSeconds(-1),100,reset,99,reset+6*86400).HasValue,"Ambiguous weekly limit must not be primary");
+            Check(!retry(code,msg,dt,dt.AddSeconds(-1),99,reset,null,reset+6*86400).HasValue,"Missing secondary window fails closed");
+            Check(!retry(code,msg,dt,dt.AddSeconds(-1),99,reset,31,end-1).HasValue,"Elapsed secondary window fails closed");
+            Check(!retry(code,msg,dt,dt.AddSeconds(-1),99,reset+60,31,reset+6*86400).HasValue,"Wrong minute cannot match observed local reset");
+            Check(!retry(code,"Try again at 0:28 PM",dt,dt.AddSeconds(-1),99,reset,31,reset+6*86400).HasValue,"Malformed clock fails closed");
+            Check(!retry("other",msg,dt,dt.AddSeconds(-1),99,reset,31,reset+6*86400).HasValue,"Only typed usage-limit failure permits inference");
+            Check(!retry(code,msg,dt,dt.AddSeconds(-1),99,reset+7*3600,31,reset+6*86400).HasValue,"Distant/reset not primary fails closed");
+            DateTime localMidnight=new DateTime(2026,12,29,0,1,13,DateTimeKind.Local);
+            long midnight=new DateTimeOffset(localMidnight).ToUnixTimeSeconds(); DateTime midnightEnd=DateTimeOffset.FromUnixTimeSeconds(midnight-3600).UtcDateTime;
+            Check(retry(code,"Try again at 12:01 AM",midnightEnd,midnightEnd.AddSeconds(-1),99,midnight,31,midnight+6*86400)==midnight,"Midnight uses authoritative event date, not current day");
+
+            var cacheType=typeof(CodexMonitor).GetNestedType("RolloutCacheEntry",BindingFlags.NonPublic);
+            var reader=typeof(CodexMonitor).GetMethod("ProcessEventLine",BindingFlags.Instance|BindingFlags.NonPublic);
+            var monitor=new CodexMonitor(); var entry=Activator.CreateInstance(cacheType,true);
+            var field=cacheType.GetField("LastCompleteRetryEpoch");
+            Func<long,string> iso=x=>DateTimeOffset.FromUnixTimeSeconds(x).ToString("o",CultureInfo.InvariantCulture);
+            Func<long,long,string> quota=(when,ep)=>"{\"type\":\"event_msg\",\"timestamp\":\""+iso(when)+"\",\"payload\":{\"type\":\"token_count\",\"rate_limits\":{\"limit_id\":\"codex\",\"primary\":{\"used_percent\":99,\"window_minutes\":300,\"resets_at\":"+ep+"},\"secondary\":{\"used_percent\":31,\"window_minutes\":10080,\"resets_at\":"+(reset+6*86400)+"}}}}";
+            string complete="{\"type\":\"event_msg\",\"timestamp\":\""+iso(end)+"\",\"payload\":{\"type\":\"task_complete\",\"error\":{\"codex_error_info\":\"usage_limit_exceeded\",\"message\":\""+msg+"\"}}}";
+            Action<string> read=line=>reader.Invoke(monitor,new object[]{line,entry,DateTime.UtcNow});
+            read(quota(end-1,reset));
+            // Actual server interleaves a separate quota bucket with null windows.
+            read("{\"type\":\"event_msg\",\"timestamp\":\""+iso(end)+"\",\"payload\":{\"type\":\"token_count\",\"rate_limits\":{\"limit_id\":\"premium\",\"primary\":null,\"secondary\":null}}}");
+            read(complete);
+            Check((long?)field.GetValue(entry)==reset,"Separate premium heartbeat cannot overwrite ordinary historical retry");
+            read(quota(reset+120,reset+5*3600)); Check((long?)field.GetValue(entry)==reset,"Later window cannot overwrite completed retry");
+            read("{\"type\":\"event_msg\",\"timestamp\":\""+iso(reset+121)+"\",\"payload\":{\"type\":\"task_complete\"}}"); Check(field.GetValue(entry)==null,"New completion clears old retry identity");
+            entry=Activator.CreateInstance(cacheType,true);read(quota(end-1,reset));
+            read("{\"type\":\"event_msg\",\"timestamp\":\""+iso(end-1)+"\",\"payload\":{\"type\":\"token_count\",\"rate_limits\":{\"limit_id\":\"codex\",\"primary\":{\"used_percent\":99}}}}");read(complete);
+            Check(field.GetValue(entry)==null,"Incomplete latest quota cannot borrow earlier paired fields");
+            entry=Activator.CreateInstance(cacheType,true);read(quota(end-1,reset).Replace("\"window_minutes\":300","\"window_minutes\":10080"));read(complete);
+            Check(field.GetValue(entry)==null,"Unexpected window duration cannot attest primary reset");
+            var cfg=Config();cfg.AutoEnabled=true;cfg.OnlyOnLimit=true;cfg.BufferSec=60;
+            var ti=new ThreadInfo{Id=A,HitLimit=true,State=ThreadStateKind.ReadyAfterLimit,RetryEpoch=reset,LastCompleteTs=iso(end)};
+            var snap=Snapshot(reset+59);snap.Reset5hEpoch=reset+5*3600;snap.OrdinaryUsageAllowed=true;
+            Check(!CodexTrayApp.DueWindow(cfg,ti,snap,reset+59,null).HasValue,"Restart/no observed reset still respects old authoritative buffer");
+            snap=Snapshot(reset+60);snap.Reset5hEpoch=reset+5*3600;snap.OrdinaryUsageAllowed=true;
+            Check(CodexTrayApp.DueWindow(cfg,ti,snap,reset+60,null)==reset,"Restart/no observed reset dispatches after old buffer, not new window");
+            Check(CodexTrayApp.AlreadyAttempted(new SentRecord{ResetEpoch=reset-86400,CompleteTs=ti.LastCompleteTs},reset,ti),"Same completion still deduplicated");
+            snap.OrdinaryUsageAllowed=false;Check(!CodexTrayApp.DueWindow(cfg,ti,snap,reset+60,null).HasValue,"Fresh denial still blocks historical retry");
+            snap.OrdinaryUsageAllowed=true;ti.RetryEpoch=null;Check(!CodexTrayApp.DueWindow(cfg,ti,snap,reset+60,null).HasValue,"Unknown old retry never guesses future new window");
+        }
+
         static void Metadata(string dir)
         {
             string path=Path.Combine(dir,"meta-fixture.jsonl");
@@ -1159,6 +1214,10 @@ namespace CodexTray
             try { if(args.Length!=1) return 2; var dir=args[0];
                 Messages(dir); Credits(CodexMonitor.NowEpoch()); ParseCreditData(CodexMonitor.NowEpoch()); Receipts(dir); Recipients(CodexMonitor.NowEpoch()); Preview(CodexMonitor.NowEpoch()); UsageShares(CodexMonitor.NowEpoch()); TokenEvents(CodexMonitor.NowEpoch()); UsageUi(CodexMonitor.NowEpoch()); PetData(dir); PetArtwork(dir);
                 PetDatabase(dir); PetVisibility(dir); Metadata(dir); ConcurrentEditor(); DrawerLayout(); IntegratedEditor(CodexMonitor.NowEpoch()); DrawerPreviewPositions(); ChatViewport(CodexMonitor.NowEpoch()); CalendarUsage(CodexMonitor.NowEpoch()); ExpandedLanguages(CodexMonitor.NowEpoch()); WidgetWindows(CodexMonitor.NowEpoch()); DispatchReservation(CodexMonitor.NowEpoch()); RunningStop(CodexMonitor.NowEpoch()); VerifiedTurnIdentity(); BudgetStopResume(dir,CodexMonitor.NowEpoch()); EarlyReset(CodexMonitor.NowEpoch()); CreditStopUi(CodexMonitor.NowEpoch()); LiveQuotaFallback(CodexMonitor.NowEpoch()); DraftRouteIdentity(); ComposerReadiness(); DraftReservationStorage(dir,CodexMonitor.NowEpoch()); NativeDraftReceipt(dir);
+                HistoricalRetryEvidence();
+                Check(DraftTransport.IsVerifiedPaddingValue("\n",true),"Exact trailingBreak plus a single provider newline is empty");
+                Check(DraftTransport.IsVerifiedPaddingValue("\r",true)&&DraftTransport.IsVerifiedPaddingValue(" ",true),"Only one-character whitespace is accepted as structural padding");
+                Check(!DraftTransport.IsVerifiedPaddingValue("\n",false)&&!DraftTransport.IsVerifiedPaddingValue("x",true)&&!DraftTransport.IsVerifiedPaddingValue("  ",true)&&!DraftTransport.IsVerifiedPaddingValue(null,true),"No structural marker, real text, multiple whitespace or missing value cannot infer blank");
                 CustomFallbackImage(dir);
                 Console.WriteLine("PASS: "+checks+" offline assertions.");return 0;
             } catch(Exception e){Console.Error.WriteLine("FAIL: "+e);return 1;}

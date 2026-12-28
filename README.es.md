@@ -5,9 +5,9 @@
 <h1 align="center">CodexTray</h1>
 <p align="center"><b>Controla tus límites. Sigue avanzando.</b></p>
 <p align="center">Un asistente nativo y ligero de Codex Desktop para Windows.</p>
-<p align="center"><b>v2.0.3</b> · Windows 10 / 11 (x64) · 7 idiomas · MIT</p>
+<p align="center"><b>v2.0.4</b> · Windows 10 / 11 (x64) · 7 idiomas · MIT</p>
 <p align="center">
-  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.3/CodexTray.exe"><b>Descargar v2.0.3</b></a> · <a href="CHANGELOG.md">Novedades</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Notificar un error</a>
+  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.4/CodexTray.exe"><b>Descargar v2.0.4</b></a> · <a href="CHANGELOG.md">Novedades</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Notificar un error</a>
 </p>
 <p align="right"><sub>Desarrollado por MagInIimo</sub></p>
 
@@ -19,7 +19,7 @@
 
 ## Novedades de 2.0
 
-**v2.0.3:** corrige pausas falsas con un campo vacío verificado, espera a que el borrador y los adjuntos estén listos y evita repetir automáticamente el mismo turno completado. Superó 515 comprobaciones sin conexión; el envío tras el próximo reinicio real de cuota sigue pendiente de verificación.
+**v2.0.4:** recupera la ventana histórica correcta cuando el límite indica solo la hora, reconoce el carácter de relleno del campo realmente vacío y evita depender del foco del ratón sin debilitar la comprobación del chat ni la protección contra créditos o duplicados. Superó 540 comprobaciones sin conexión y las pruebas nativas de ventanas; se confirmó una única solicitud automática tras el reinicio real, con los créditos desactivados.
 
 ### Tus límites de un vistazo
 
@@ -49,7 +49,7 @@
 
 | Sistema | Entorno | Archivo | Tamaño |
 |---|---|---|---|
-| Windows 10 / 11 (x64) | `.NET Framework 4.8` | [CodexTray.exe v2.0.3](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.3/CodexTray.exe) | 444 KiB |
+| Windows 10 / 11 (x64) | `.NET Framework 4.8` | [CodexTray.exe v2.0.4](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.4/CodexTray.exe) | 446 KiB |
 
 SHA-256: `E3C78D0A86CB9440C7B9ED00194D9847A58276CAF453733C81A60D6F610119DD`
 

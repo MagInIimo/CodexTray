@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -255,7 +255,12 @@ namespace CodexTray
 
         private static bool HasSingleAppWindow(IntPtr window)
         {
-            return window != IntPtr.Zero && window == UniqueWindow() && Interop.GetForegroundWindow() == window && !Interop.IsIconic(window);
+            // UI Automation and the exact-thread CLI queue do not depend on mouse focus.
+            // Still require a unique, nonminimized signed app window; every caller checks
+            // the selected persisted route and active pane/actual composer separately.
+            // Foreground remains best-effort for showing/restoring the window, not a
+            // delivery identity requirement, so focus in a different app cannot veto it.
+            return window != IntPtr.Zero && window == UniqueWindow() && !Interop.IsIconic(window);
         }
 
         private static bool ConfirmBlank(AutomationElement edit)
@@ -310,9 +315,21 @@ namespace CodexTray
             // A fixed placeholder may be reported as Value only on the exact
             // empty ProseMirror structure; user-entered lookalike text is not blank.
             if (structuralBlank)
+            {
                 foreach (string label in EmptyLabels)
                     if (ProviderValueEquals(group, edit, label)) return true;
+                // Current empty ProseMirror may expose one newline/padding character
+                // rather than the empty string. Only the exact single trailing-break
+                // structure plus this tiny whitespace value is a blank proof. Never
+                // log, store, or submit the provider's raw value.
+                return IsVerifiedPaddingValue(((ValuePattern)pattern).Current.Value, structuralBlank);
+            }
             return false;
+        }
+
+        internal static bool IsVerifiedPaddingValue(string value,bool structuralBlank)
+        {
+            return structuralBlank && value != null && value.Length == 1 && char.IsWhiteSpace(value[0]);
         }
 
         internal static bool IsKnownToolbarGlyph(string cls, bool directGroup, bool verifiedToolbarParent, bool smallAndBelowEditor)

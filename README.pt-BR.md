@@ -5,9 +5,9 @@
 <h1 align="center">CodexTray</h1>
 <p align="center"><b>Conheça seus limites. Continue trabalhando.</b></p>
 <p align="center">Um assistente nativo e leve do Codex Desktop para Windows.</p>
-<p align="center"><b>v2.0.3</b> · Windows 10 / 11 (x64) · 7 idiomas · MIT</p>
+<p align="center"><b>v2.0.4</b> · Windows 10 / 11 (x64) · 7 idiomas · MIT</p>
 <p align="center">
-  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.3/CodexTray.exe"><b>Baixar v2.0.3</b></a> · <a href="CHANGELOG.md">Novidades</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Relatar um erro</a>
+  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.4/CodexTray.exe"><b>Baixar v2.0.4</b></a> · <a href="CHANGELOG.md">Novidades</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Relatar um erro</a>
 </p>
 <p align="right"><sub>Desenvolvido por MagInIimo</sub></p>
 
@@ -19,7 +19,7 @@
 
 ## Novidades da versão 2.0
 
-**v2.0.3:** corrige pausas indevidas em campos vazios verificados, aguarda a preparação de rascunhos e anexos e evita repetir automaticamente o mesmo turno concluído. Passou em 515 verificações offline; o envio após o próximo reinício real de cota ainda aguarda confirmação.
+**v2.0.4:** recupera a janela histórica correta quando o limite informa apenas o horário, reconhece o caractere de preenchimento no editor realmente vazio e elimina a dependência do foco do mouse sem enfraquecer a verificação do chat nem a proteção contra créditos ou duplicatas. Passou por 540 verificações offline e testes nativos de janela; uma única solicitação automática foi confirmada após a redefinição real, com créditos desativados.
 
 ### Seus limites de relance
 
@@ -49,7 +49,7 @@
 
 | Sistema | Ambiente | Arquivo | Tamanho |
 |---|---|---|---|
-| Windows 10 / 11 (x64) | `.NET Framework 4.8` | [CodexTray.exe v2.0.3](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.3/CodexTray.exe) | 444 KiB |
+| Windows 10 / 11 (x64) | `.NET Framework 4.8` | [CodexTray.exe v2.0.4](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.4/CodexTray.exe) | 446 KiB |
 
 SHA-256: `E3C78D0A86CB9440C7B9ED00194D9847A58276CAF453733C81A60D6F610119DD`
 

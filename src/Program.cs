@@ -685,6 +685,10 @@ namespace CodexTray
                 useObserved = DateTimeOffset.TryParse(ti.LastCompleteTs,out ended) && ended.ToUnixTimeSeconds() <= observedResetAtEpoch.Value;
             }
             if (ti.State == ThreadStateKind.LongLimit && !useObserved) return null;
+            // A new account window is not the reset this stopped thread was waiting for.
+            // With limit-only auto continuation, require its historical retry identity
+            // or an actual observed live reset before scheduling a new submission.
+            if (ti.HitLimit && !useObserved && !ti.RetryEpoch.HasValue) return null;
             long? eff = useObserved ? observedResetEpoch : ti.RetryEpoch ?? CodexMonitor.ComputeEffectiveReset(ti, snap);
             long? ready = useObserved ? observedResetAtEpoch ?? observedResetEpoch : eff;
             if (!eff.HasValue || !ready.HasValue || now < ready.Value + cfg.BufferSec) return null;
