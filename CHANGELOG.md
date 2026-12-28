@@ -2,6 +2,12 @@
 
 All notable changes to **CodexTray** from `v1.0.0` onward. Downloads are available on the [releases page](https://github.com/MagInIimo/CodexTray/releases).
 
+## v2.0.3 — 2026-12-28
+
+- Recognize the native voice placeholder as a positively verified empty composer without invoking the voice action. Continue to require the exact selected chat, a blank provider value and empty editor structure, no stored draft or unknown attachment, and permission to use ordinary quota.
+- Wait briefly for the native composer/attachment send state to stabilize; an enabled native Send submits only the existing draft, while pending or unverified content is left intact. Known small toolbar glyphs no longer block a verified empty field.
+- Prevent automatic replay of a previously confirmed identical limit completion across a later reset window, while allowing a new completion and preserving explicit manual behavior.
+- Validation: 515 offline assertions. Installed locally and verified version/settings; end-to-end auto-send after the next genuine quota reset remains to be confirmed.
 ## v2.0.2 — 2026-12-28
 
 - Smooth native height transition between the Overview and Auto-continue tabs in both directions. The anchored window edge stays fixed, and rapid tab changes retarget the animation without a jump.

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -12,6 +12,7 @@ using System.Windows.Automation.Text;
 namespace CodexTray
 {
     internal enum DraftState { Unknown, Empty, Occupied }
+    internal enum ComposerAction { Unknown, Send, VoicePlaceholder }
 
     internal sealed class DraftTarget : IDisposable
     {
@@ -25,6 +26,7 @@ namespace CodexTray
         internal bool HasInputStamp;
         internal string Title;
         internal string FailureReason;
+        internal bool WaitingForComposer;
         public void Dispose() { DraftTransport.RestoreWindow(this); }
     }
 
@@ -162,13 +164,61 @@ namespace CodexTray
             return false;
         }
 
+        // A voice action is a *placeholder* for an empty composer, not a Send
+        // action. Match only exact known labels and never invoke its control.
+        private static readonly string[] VoiceNames = { "Начать голосовой чат", "Start voice chat", "Start a voice chat" };
+        private static readonly string[] EmptyLabels = { "Работайте с Codex", "Work with Codex" };
+
+        internal static ComposerAction PrimaryAction(string name)
+        {
+            foreach (string allowed in SendNames)
+                if (string.Equals(name, allowed, StringComparison.OrdinalIgnoreCase)) return ComposerAction.Send;
+            foreach (string allowed in VoiceNames)
+                if (string.Equals(name, allowed, StringComparison.OrdinalIgnoreCase)) return ComposerAction.VoicePlaceholder;
+            return ComposerAction.Unknown;
+        }
+
+        internal static bool IsKnownEmptyLabel(string text)
+        {
+            if (text == null) return false;
+            foreach (string label in EmptyLabels)
+                if (string.Equals(text, label, StringComparison.Ordinal)) return true;
+            return false;
+        }
+
+        // Pure fail-closed classification shared by production and deterministic tests.
+        // An enabled, actually identified Send can submit the existing draft only
+        // when there is no visible pending progress. A voice CTA cannot submit.
+        internal static DraftState ClassifyComposer(ComposerAction action, int primaryCount, bool directParent,
+            bool enabled, bool invokable, bool storedDraft, bool boundedTextBlank,
+            bool verifiedValueBlank, bool structuralBlank, bool unknownAttachment, bool progress, out bool waiting)
+        {
+            waiting = false;
+            if (primaryCount != 1 || !directParent || action == ComposerAction.Unknown) return DraftState.Unknown;
+            if (action == ComposerAction.Send && !invokable) return DraftState.Unknown;
+            if (progress || (action == ComposerAction.VoicePlaceholder && !enabled)) { waiting = true; return DraftState.Unknown; }
+            if (action == ComposerAction.Send && enabled) return DraftState.Occupied;
+            if (storedDraft || unknownAttachment) { waiting = true; return DraftState.Unknown; }
+            // ValuePattern may correctly report an empty edit while Chromium's
+            // TextPattern DocumentRange includes unrelated placeholder content.
+            // Only a positively verified empty value AND an exact trailingBreak
+            // structural marker permit the voice/placeholder path.
+            bool empty = verifiedValueBlank && structuralBlank;
+            if (action == ComposerAction.Send) empty = empty || boundedTextBlank;
+            if (empty) return DraftState.Empty;
+            waiting = true;
+            return DraftState.Unknown;
+        }
+
+        private static bool IsPrimary(AutomationElement element)
+        {
+            return element.Current.ControlType == ControlType.Button && !element.Current.IsOffscreen &&
+                HasClassToken(element.Current.ClassName, "size-token-button-composer");
+        }
+
         private static bool IsSend(AutomationElement element)
         {
-            if (element.Current.ControlType != ControlType.Button || element.Current.IsOffscreen ||
-                !HasClassToken(element.Current.ClassName, "size-token-button-composer")) return false;
-            foreach (string name in SendNames)
-                if (string.Equals(element.Current.Name, name, StringComparison.OrdinalIgnoreCase)) return true;
-            return false;
+            return IsPrimary(element) && PrimaryAction(element.Current.Name) == ComposerAction.Send;
         }
 
         private static IntPtr UniqueWindow()
@@ -221,6 +271,96 @@ namespace CodexTray
             first.MoveEndpointByUnit(TextPatternRangeEndpoint.End, TextUnit.Character, 2);
             return first.CompareEndpoints(TextPatternRangeEndpoint.End, range, TextPatternRangeEndpoint.End) == 0 &&
                 string.IsNullOrWhiteSpace(first.GetText(2));
+        }
+
+        internal static bool IsEmptyStructure(int count, bool textChild, string childClass, bool directParent)
+        {
+            return count == 1 && textChild && directParent &&
+                string.Equals(childClass, "ProseMirror-trailingBreak", StringComparison.Ordinal);
+        }
+
+        private static bool HasStructuralBlank(AutomationElement edit)
+        {
+            // An empty ProseMirror has a single trailingBreak. A missing marker,
+            // more descendants or unknown text/image nodes are not a blank proof.
+            var descendants = edit.FindAll(TreeScope.Descendants, Condition.TrueCondition);
+            if (descendants.Count != 1) return false;
+            AutomationElement child = descendants[0];
+            return IsEmptyStructure(descendants.Count, child.Current.ControlType == ControlType.Text,
+                child.Current.ClassName, Same(TreeWalker.ControlViewWalker.GetParent(child), edit));
+        }
+
+        private static bool ProviderValueEquals(AutomationElement group, AutomationElement edit, string expected)
+        {
+            // Compare via the native provider's exact property condition rather
+            // than fetching, storing or logging ValuePattern.Current.Value.
+            var matches = group.FindAll(TreeScope.Descendants, new AndCondition(
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit),
+                new PropertyCondition(ValuePatternIdentifiers.ValueProperty, expected)));
+            foreach (AutomationElement match in matches) if (Same(match, edit)) return true;
+            return false;
+        }
+
+        private static bool ConfirmValueBlank(AutomationElement group, AutomationElement edit, bool structuralBlank, out bool supported)
+        {
+            object pattern;
+            supported = edit.TryGetCurrentPattern(ValuePattern.Pattern, out pattern);
+            if (!supported || ((ValuePattern)pattern).Current.IsReadOnly) return false;
+            if (ProviderValueEquals(group, edit, "")) return true;
+            // A fixed placeholder may be reported as Value only on the exact
+            // empty ProseMirror structure; user-entered lookalike text is not blank.
+            if (structuralBlank)
+                foreach (string label in EmptyLabels)
+                    if (ProviderValueEquals(group, edit, label)) return true;
+            return false;
+        }
+
+        internal static bool IsKnownToolbarGlyph(string cls, bool directGroup, bool verifiedToolbarParent, bool smallAndBelowEditor)
+        {
+            return smallAndBelowEditor &&
+                ((directGroup && string.Equals(cls, "icon-xs inline-flex items-center justify-center align-middle text-codex-description", StringComparison.Ordinal)) ||
+                 (verifiedToolbarParent && string.Equals(cls, "icon-leading text-default", StringComparison.Ordinal)));
+        }
+
+        private static bool SmallToolbarGlyph(AutomationElement image, AutomationElement group, AutomationElement edit)
+        {
+            string cls = image.Current.ClassName;
+            var r = image.Current.BoundingRectangle;
+            var editorRect = edit.Current.BoundingRectangle;
+            var groupRect = group.Current.BoundingRectangle;
+            if (r.IsEmpty || editorRect.IsEmpty || groupRect.IsEmpty ||
+                double.IsNaN(r.Width) || double.IsNaN(r.Height) || double.IsInfinity(r.Width) || double.IsInfinity(r.Height) ||
+                r.Width <= 0 || r.Height <= 0 || r.Width > 24 || r.Height > 24 ||
+                r.Top < editorRect.Bottom - 2 || r.Left < groupRect.Left || r.Right > groupRect.Right + 2 || r.Bottom > groupRect.Bottom + 2) return false;
+            var walker = TreeWalker.ControlViewWalker;
+            AutomationElement parent = walker.GetParent(image);
+            if (IsKnownToolbarGlyph(cls, Same(parent, group), false, true)) return true;
+            if (!string.Equals(cls, "icon-leading text-default", StringComparison.Ordinal) || parent == null ||
+                parent.Current.ControlType != ControlType.Button || !HasClassToken(parent.Current.ClassName, "h-token-button-composer") ||
+                !HasClassToken(parent.Current.ClassName, "aspect-square")) return false;
+            // The known 16px toolbar glyph is inside a small composer button,
+            // sometimes via a single Group wrapper; never ignore attachment images.
+            var buttonRect = parent.Current.BoundingRectangle;
+            if (buttonRect.IsEmpty || buttonRect.Width > 40 || buttonRect.Height > 40 || buttonRect.Width <= 0 || buttonRect.Height <= 0) return false;
+            AutomationElement ancestor = walker.GetParent(parent);
+            bool parentVerified = Same(ancestor, group) || (ancestor != null && ancestor.Current.ControlType == ControlType.Group && Same(walker.GetParent(ancestor), group));
+            return IsKnownToolbarGlyph(cls, false, parentVerified, true);
+        }
+
+        private static void ComposerContent(AutomationElement group, AutomationElement edit, out bool progress, out bool unknownAttachment)
+        {
+            progress = false; unknownAttachment = false;
+            foreach (AutomationElement child in group.FindAll(TreeScope.Descendants, Condition.TrueCondition))
+            {
+                if (child.Current.IsOffscreen) continue;
+                if (child.Current.ControlType == ControlType.ProgressBar) progress = true;
+                if (child.Current.ControlType == ControlType.Image && !SmallToolbarGlyph(child, group, edit)) unknownAttachment = true;
+                if (child.Current.ControlType != ControlType.Button) continue;
+                string name = child.Current.Name ?? "";
+                if (name.StartsWith("Remove ", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Удалить ", StringComparison.OrdinalIgnoreCase) ||
+                    name.StartsWith("Видалити ", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Eliminar ", StringComparison.OrdinalIgnoreCase) ||
+                    name.StartsWith("Remover ", StringComparison.OrdinalIgnoreCase)) unknownAttachment = true;
+            }
         }
 
         private static bool Same(AutomationElement a, AutomationElement b)
@@ -347,6 +487,7 @@ namespace CodexTray
         private static DraftState Composer(DraftTarget target, bool storedDraft, out AutomationElement button)
         {
             button = null;
+            target.WaitingForComposer = false;
             target.FailureReason = Loc.T("Окно Codex не подтверждено", "Codex window is not verified", "Вікно Codex не підтверджено");
             if (!HasSingleAppWindow(target.Window)) return DraftState.Unknown;
             try
@@ -367,33 +508,43 @@ namespace CodexTray
                 var group = walker.GetParent(edit);
                 if (group == null || group.Current.ControlType != ControlType.Group) return DraftState.Unknown;
                 var buttons = group.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
+                AutomationElement primary = null;
+                int primaryCount = 0;
                 foreach (AutomationElement e in buttons)
-                    if (IsSend(e)) { if (button != null) return DraftState.Unknown; button = e; }
-                if (button == null || !Same(walker.GetParent(button), group)) return DraftState.Unknown;
+                    if (IsPrimary(e)) { primaryCount++; primary = e; }
+                if (primaryCount != 1 || primary == null || !Same(walker.GetParent(primary), group)) return DraftState.Unknown;
+                ComposerAction action = PrimaryAction(primary.Current.Name);
+                if (action == ComposerAction.Unknown) return DraftState.Unknown;
+                bool enabled = primary.Current.IsEnabled;
                 object invoke;
-                if (!button.TryGetCurrentPattern(InvokePattern.Pattern, out invoke)) return DraftState.Unknown;
-                if (button.Current.IsEnabled) { target.FailureReason = null; return DraftState.Occupied; } // text OR attachment; no draft content extraction
-                target.FailureReason = Loc.T("Черновик есть, но кнопка отправки пока недоступна", "Draft exists but Send is currently disabled", "Чернетка є, але кнопка надсилання поки недоступна");
-                if (storedDraft) return DraftState.Unknown;
-                target.FailureReason = Loc.T("Пустой редактор не подтверждён", "Empty composer is not verified", "Порожній редактор не підтверджено");
-                if (!ConfirmBlank(edit)) return DraftState.Unknown;
-
-                // A disabled Send control could mean a pending upload or another disabled state.
-                // Check the *same* composer group for attachment/removal/progress controls as well.
-                foreach (AutomationElement child in group.FindAll(TreeScope.Descendants, Condition.TrueCondition))
+                bool invokable = action == ComposerAction.Send && primary.TryGetCurrentPattern(InvokePattern.Pattern, out invoke);
+                bool progress, unknownAttachment;
+                ComposerContent(group, edit, out progress, out unknownAttachment);
+                bool structuralBlank = false, verifiedValueBlank = false, boundedTextBlank = false;
+                if (!progress && !unknownAttachment && !storedDraft && (action == ComposerAction.VoicePlaceholder || !enabled))
                 {
-                    if (child.Current.IsOffscreen) continue;
-                    if (child.Current.ControlType == ControlType.ProgressBar || child.Current.ControlType == ControlType.Image)
-                        return DraftState.Unknown;
-                    if (child.Current.ControlType != ControlType.Button) continue;
-                    string name = child.Current.Name ?? "";
-                    if (
-                        (name.StartsWith("Remove ", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Удалить ", StringComparison.OrdinalIgnoreCase) ||
-                         name.StartsWith("Видалити ", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Eliminar ", StringComparison.OrdinalIgnoreCase) ||
-                         name.StartsWith("Remover ", StringComparison.OrdinalIgnoreCase))) return DraftState.Unknown;
+                    structuralBlank = HasStructuralBlank(edit);
+                    bool valueSupported;
+                    verifiedValueBlank = ConfirmValueBlank(group, edit, structuralBlank, out valueSupported);
+                    // Do not contradict a supported, nonblank ValuePattern with
+                    // TextPattern alone. If ValuePattern is absent, preserve the
+                    // old bounded whitespace proof for a disabled real Send.
+                    if (action == ComposerAction.Send && (!valueSupported || (verifiedValueBlank && !structuralBlank)))
+                        boundedTextBlank = ConfirmBlank(edit);
                 }
-                target.FailureReason = null;
-                return DraftState.Empty;
+                bool waiting;
+                DraftState state = ClassifyComposer(action, primaryCount, true, enabled, invokable, storedDraft,
+                    boundedTextBlank, verifiedValueBlank, structuralBlank, unknownAttachment, progress, out waiting);
+                target.WaitingForComposer = waiting;
+                if (state == DraftState.Occupied) button = primary; // only actual enabled Send, never voice
+                if (state != DraftState.Unknown) { target.FailureReason = null; return state; }
+                if (waiting)
+                {
+                    if (progress) target.FailureReason = Loc.T("Редактор ещё выполняет операцию; ожидаем готовность отправки", "Composer has an operation in progress; waiting for Send readiness", "Редактор ще виконує операцію; очікуємо готовність надсилання");
+                    else if (storedDraft || unknownAttachment) target.FailureReason = Loc.T("Черновик или вложение пока не готово к отправке", "Draft or attachment is not ready to send yet", "Чернетка або вкладення ще не готові до надсилання");
+                    else target.FailureReason = Loc.T("Пустой редактор или готовая отправка пока не подтверждены", "Empty composer or ready Send is not verified yet", "Порожній редактор або готове надсилання ще не підтверджено");
+                }
+                return DraftState.Unknown;
             }
             catch { button = null; return DraftState.Unknown; }
         }
@@ -515,13 +666,42 @@ namespace CodexTray
                     if (++layoutStable >= 3) break;
                 }
                 if (layoutStable < 3) return target;
-                AutomationElement button;
-                target.State = Composer(target, storedDraft, out button);
-                if (target.State != DraftState.Unknown && (!ReadState(target, out routeMatches, out storedDraft, false) || !routeMatches || !HasSingleAppWindow(target.Window)))
+                // The renderer can briefly swap the voice CTA and native Send
+                // while loading an edit or attachment. Poll only the same proven
+                // target for a short budget, and require two stable observations.
+                DraftState previousState = DraftState.Unknown;
+                AutomationElement previousButton = null;
+                int stableComposer = 0;
+                for (int i = 0; i < 10; i++)
                 {
-                    target.State = DraftState.Unknown;
-                    target.FailureReason = Loc.T("Выбранный чат изменился", "Selected chat changed", "Вибраний чат змінився");
+                    if (!ReadState(target, out routeMatches, out storedDraft, false) || !routeMatches || !HasSingleAppWindow(target.Window))
+                    {
+                        target.WaitingForComposer = false;
+                        target.FailureReason = Loc.T("Выбранный чат изменился", "Selected chat changed", "Вибраний чат змінився");
+                        return target;
+                    }
+                    AutomationElement button;
+                    DraftState state = Composer(target, storedDraft, out button);
+                    if (state == DraftState.Unknown)
+                    {
+                        stableComposer = 0; previousState = DraftState.Unknown; previousButton = null;
+                        if (!target.WaitingForComposer) return target;
+                    }
+                    else
+                    {
+                        bool same = state == previousState && (state == DraftState.Empty || Same(button, previousButton));
+                        stableComposer = same ? stableComposer + 1 : 1;
+                        previousState = state; previousButton = button;
+                        if (stableComposer >= 2 && ReadState(target, out routeMatches, out storedDraft, false) && routeMatches &&
+                            (state != DraftState.Empty || !storedDraft) && HasSingleAppWindow(target.Window))
+                        { target.State = state; return target; }
+                    }
+                    if (i < 9) Thread.Sleep(200);
                 }
+                target.WaitingForComposer = true;
+                if (string.IsNullOrEmpty(target.FailureReason)) target.FailureReason = Loc.T("Черновик или редактор пока не готов к отправке; ожидаем безопасное состояние",
+                    "Draft or composer is not ready to send yet; waiting for a verified state",
+                    "Чернетка або редактор ще не готові до надсилання; очікуємо підтверджений стан");
                 return target;
             }
             catch { return target; }
@@ -550,8 +730,9 @@ namespace CodexTray
                     if (!ReadState(target, out route, out stored, false) || !route ||
                         Composer(target, stored, out button) != DraftState.Occupied) return;
                     object pattern;
-                    if (!button.TryGetCurrentPattern(InvokePattern.Pattern, out pattern) || !button.Current.IsEnabled ||
-                        !ReadState(target, out route, out stored, false) || !route || !HasSingleAppWindow(target.Window)) return;
+                    if (button == null || !IsSend(button) || !button.TryGetCurrentPattern(InvokePattern.Pattern, out pattern) || !button.Current.IsEnabled ||
+                        !ReadState(target, out route, out stored, false) || !route || !HasSingleAppWindow(target.Window) ||
+                        !IsSend(button) || !button.Current.IsEnabled) return;
                     attempted = true;
                     ((InvokePattern)pattern).Invoke();
                     returned = true;

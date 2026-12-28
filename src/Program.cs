@@ -693,10 +693,12 @@ namespace CodexTray
             return eff;
         }
 
-        internal static bool AlreadyAttempted(SentRecord record, long window)
+        internal static bool AlreadyAttempted(SentRecord record, long window, ThreadInfo thread = null)
         {
             return record != null && (record.HasPending ||
-                (record.ResetEpoch > 0 && Math.Abs((double)record.ResetEpoch - window) <= 600));
+                (record.ResetEpoch > 0 && Math.Abs((double)record.ResetEpoch - window) <= 600) ||
+                (thread != null && thread.HitLimit && !string.IsNullOrWhiteSpace(thread.LastCompleteTs) &&
+                 string.Equals(record.CompleteTs, thread.LastCompleteTs, StringComparison.Ordinal)));
         }
 
         internal static bool MaySubmitReserved(AppConfig cfg, string id, bool automatic, CodexSnapshot snap, long now,
@@ -756,7 +758,7 @@ namespace CodexTray
                 long? window = DueWindow(_config, ti, snap, now, _observedResetEpoch, _observedResetAtEpoch);
                 long retryAfter;
                 if (_transportRetryAfter.TryGetValue(ti.Id, out retryAfter) && now < retryAfter) continue;
-                if (window.HasValue && !AlreadyAttempted(Previous(ti.Id), window.Value)) ready.Add(ti);
+                if (window.HasValue && !AlreadyAttempted(Previous(ti.Id), window.Value, ti)) ready.Add(ti);
             }
             if (ready.Count > 0) TriggerBatchSend(ready, true);
         }
@@ -952,7 +954,7 @@ namespace CodexTray
                 long? window = DueWindow(_config, candidate, fresh, now, _observedResetEpoch, _observedResetAtEpoch);
                 SentRecord old = Previous(candidate.Id);
                 if (HasReceipt(candidate, old)) { ConfirmReceipt(candidate, old); return; }
-                if (automatic && (!window.HasValue || AlreadyAttempted(old, window.Value))) return;
+                if (automatic && (!window.HasValue || AlreadyAttempted(old, window.Value, candidate))) return;
                 if (old != null && old.HasPending)
                 {
                     if (automatic || MessageBox.Show(_popup,
@@ -991,6 +993,7 @@ namespace CodexTray
             if (!CodexMonitor.RefreshSpendPermission(fresh, candidate)) { SetLog(CreditPauseText()); return; }
             ThreadInfo before = _monitor.RefreshSingleThread(candidate);
             if (before == null || before.InProgress || _shuttingDown) return;
+            if (automatic && candidate.HitLimit && !string.Equals(candidate.LastCompleteTs, before.LastCompleteTs, StringComparison.Ordinal)) return;
             long offset = GetReceiptOffset(candidate);
             if (offset < 0) { SetLog(Loc.T("Нет журнала для проверки доставки: ", "Cannot verify receipt; no log: ",
                                             "Немає журналу для перевірки доставки: ") + Short(candidate.Title)); return; }
@@ -1009,7 +1012,7 @@ namespace CodexTray
                 }
                 long? window = DueWindow(_config, candidate, fresh, now, _observedResetEpoch, _observedResetAtEpoch);
                 SentRecord old = Previous(candidate.Id);
-                if (automatic && (!window.HasValue || AlreadyAttempted(old, window.Value))) return;
+                if (automatic && (!window.HasValue || AlreadyAttempted(old, window.Value, candidate))) return;
                 if (old != null && old.HasPending)
                 {
                     if (HasReceipt(candidate, old))

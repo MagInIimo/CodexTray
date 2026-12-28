@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -229,6 +229,40 @@ namespace CodexTray
             Check(!DraftTransport.RouteMatches("malformed",A,alias),"Malformed route is unknown not empty");
             Check(!DraftTransport.RouteMatches(route("/local/unknown"),"unknown",null),"Non-GUID thread cannot be resolved");
         }
+        static void ComposerReadiness()
+        {
+            Check(DraftTransport.PrimaryAction("Начать голосовой чат") == ComposerAction.VoicePlaceholder,"Actual Russian voice CTA is not Send");
+            Check(DraftTransport.PrimaryAction("Start voice chat") == ComposerAction.VoicePlaceholder,"Exact English voice CTA is not Send");
+            Check(DraftTransport.PrimaryAction("Start a voice chat") == ComposerAction.VoicePlaceholder,"Exact alternate English voice CTA is not Send");
+            Check(DraftTransport.PrimaryAction("Отправить") == ComposerAction.Send && DraftTransport.PrimaryAction("Send") == ComposerAction.Send && DraftTransport.PrimaryAction("Надіслати") == ComposerAction.Send,"Existing localized Send allowlist remains");
+            Check(DraftTransport.PrimaryAction("Start voice chat now") == ComposerAction.Unknown && DraftTransport.PrimaryAction("Send later") == ComposerAction.Unknown && DraftTransport.PrimaryAction("") == ComposerAction.Unknown,"Unknown or substring action never classified");
+            Check(DraftTransport.IsKnownEmptyLabel("Работайте с Codex") && DraftTransport.IsKnownEmptyLabel("Work with Codex"),"Known exact UI placeholder labels");
+            Check(!DraftTransport.IsKnownEmptyLabel("Работайте с Codex теперь") && !DraftTransport.IsKnownEmptyLabel("Work with Codex!"),"Placeholder prefixes or arbitrary text never blank");
+            Check(DraftTransport.IsEmptyStructure(1,true,"ProseMirror-trailingBreak",true),"Exact single trailing break structural proof");
+            Check(!DraftTransport.IsEmptyStructure(2,true,"ProseMirror-trailingBreak",true) && !DraftTransport.IsEmptyStructure(1,true,"ProseMirror-trailingBreak-preview",true) && !DraftTransport.IsEmptyStructure(1,false,"ProseMirror-trailingBreak",true) && !DraftTransport.IsEmptyStructure(1,true,"ProseMirror-trailingBreak",false),"Missing/extra/nontext/foreign child cannot prove blank");
+            const string directGlyph="icon-xs inline-flex items-center justify-center align-middle text-codex-description";
+            const string nestedGlyph="icon-leading text-default";
+            Check(DraftTransport.IsKnownToolbarGlyph(directGlyph,true,false,true) && DraftTransport.IsKnownToolbarGlyph(nestedGlyph,false,true,true),"Only proven small composer toolbar glyphs are excluded from attachment guard");
+            Check(!DraftTransport.IsKnownToolbarGlyph(directGlyph,false,false,true) && !DraftTransport.IsKnownToolbarGlyph(nestedGlyph,true,false,true) && !DraftTransport.IsKnownToolbarGlyph(nestedGlyph,false,true,false) && !DraftTransport.IsKnownToolbarGlyph("attachment-preview icon-leading text-default",false,true,true),"Foreign, oversized, unknown attachment images remain blockers");
+            bool waiting;
+            Check(DraftTransport.ClassifyComposer(ComposerAction.VoicePlaceholder,1,true,true,true,false,false,true,true,false,false,out waiting)==DraftState.Empty&&!waiting,"Verified blank Value+structure recognizes empty voice CTA despite contaminated TextPattern");
+            Check(DraftTransport.ClassifyComposer(ComposerAction.VoicePlaceholder,1,true,true,true,false,false,false,true,false,false,out waiting)==DraftState.Unknown&&waiting,"Voice CTA with nonblank/unknown value waits; not fallback send");
+            Check(DraftTransport.ClassifyComposer(ComposerAction.VoicePlaceholder,1,true,true,true,false,true,true,false,false,false,out waiting)==DraftState.Unknown&&waiting,"Voice needs exact structural proof even if text looks blank");
+            Check(DraftTransport.ClassifyComposer(ComposerAction.VoicePlaceholder,1,true,true,true,true,false,true,true,false,false,out waiting)==DraftState.Unknown&&waiting,"Retained draft survives voice CTA");
+            Check(DraftTransport.ClassifyComposer(ComposerAction.VoicePlaceholder,1,true,true,true,false,false,true,true,true,false,out waiting)==DraftState.Unknown&&waiting,"Unknown attachment/preview must prevent configured fallback");
+            Check(DraftTransport.ClassifyComposer(ComposerAction.VoicePlaceholder,1,true,true,true,false,false,true,true,false,true,out waiting)==DraftState.Unknown&&waiting,"Voice with upload progress waits");
+            Check(DraftTransport.ClassifyComposer(ComposerAction.VoicePlaceholder,1,true,false,true,false,false,true,true,false,false,out waiting)==DraftState.Unknown&&waiting,"Disabled voice CTA cannot confirm readiness");
+            Check(DraftTransport.ClassifyComposer(ComposerAction.VoicePlaceholder,2,true,true,true,false,false,true,true,false,false,out waiting)==DraftState.Unknown&&!waiting,"Multiple primary/voice controls fail closed");
+            Check(DraftTransport.ClassifyComposer(ComposerAction.VoicePlaceholder,1,false,true,true,false,false,true,true,false,false,out waiting)==DraftState.Unknown&&!waiting,"Voice from different composer group is rejected");
+            Check(DraftTransport.ClassifyComposer(ComposerAction.Send,1,true,true,true,true,false,false,false,true,false,out waiting)==DraftState.Occupied&&!waiting,"Enabled native Send submits existing attachment/draft as-is");
+            Check(DraftTransport.ClassifyComposer(ComposerAction.Send,1,true,true,true,true,false,false,false,true,true,out waiting)==DraftState.Unknown&&waiting,"Enabled Send with upload progress remains pending");
+            Check(DraftTransport.ClassifyComposer(ComposerAction.Send,1,true,false,true,true,false,false,false,false,false,out waiting)==DraftState.Unknown&&waiting,"Disabled Send with retained draft remains pending");
+            Check(DraftTransport.ClassifyComposer(ComposerAction.Send,1,true,false,true,false,false,false,false,false,false,out waiting)==DraftState.Unknown&&waiting,"Disabled Send with nonblank or unverifiable value is not Empty");
+            Check(DraftTransport.ClassifyComposer(ComposerAction.Send,1,true,false,true,false,true,false,false,false,false,out waiting)==DraftState.Empty&&!waiting,"Old disabled Send with bounded blank proof still uses configured fallback");
+            Check(DraftTransport.ClassifyComposer(ComposerAction.Send,1,true,false,true,false,false,true,true,false,false,out waiting)==DraftState.Empty&&!waiting,"Disabled native Send + exact blank value and structure recognizes empty");
+            Check(DraftTransport.ClassifyComposer(ComposerAction.Send,1,true,true,false,false,false,false,false,false,false,out waiting)==DraftState.Unknown&&!waiting,"Real Send without InvokePattern cannot dispatch");
+            Check(DraftTransport.ClassifyComposer(ComposerAction.Unknown,1,true,true,true,false,true,true,true,false,false,out waiting)==DraftState.Unknown&&!waiting,"Unverified action remains unknown even with blank proof");
+        }
         static void DraftReservationStorage(string dir,long now)
         {
             string path=Path.Combine(dir,"draft-reservation-fixture.json");var cfg=Config();
@@ -447,6 +481,16 @@ namespace CodexTray
             Check(!CodexTrayApp.DueWindow(cfg,a,snap,now-119,now-120).HasValue,"Wait for reset buffer");
             Check(CodexTrayApp.AlreadyAttempted(new SentRecord{PendingText="unconfirmed"},now),"No blind retry after an ambiguous send"); Check(CodexTrayApp.AlreadyAttempted(new SentRecord{ResetEpoch=now},now),"Confirmed window cannot be replayed"); cfg.AutoEnabled=false;
             Check(!CodexTrayApp.IsAutoRecipient(cfg,a,snap),"Disabled auto-send has no recipients");
+            string oldTs="2026-12-28T05:10:00Z",newTs="2026-12-28T05:11:00Z";
+            var confirmedOld=new SentRecord{ResetEpoch=now-18000,CompleteTs=oldTs};
+            var sameLimit=new ThreadInfo{Id=A,HitLimit=true,LastCompleteTs=oldTs};
+            Check(CodexTrayApp.AlreadyAttempted(confirmedOld,now,sameLimit),"Unchanged limited completion cannot replay at next reset");
+            Check(!CodexTrayApp.AlreadyAttempted(confirmedOld,now,new ThreadInfo{Id=A,HitLimit=true,LastCompleteTs=newTs}),"New completion is eligible for a new reset");
+            Check(CodexTrayApp.AlreadyAttempted(new SentRecord{ResetEpoch=now-100,CompleteTs=oldTs},now,new ThreadInfo{Id=A,HitLimit=true,LastCompleteTs=newTs}),"Same-window drift still blocks automatic replay");
+            Check(CodexTrayApp.AlreadyAttempted(new SentRecord{ResetEpoch=0,CompleteTs=oldTs},now,sameLimit),"Manually confirmed unchanged completion blocks automatic replay");
+            Check(!CodexTrayApp.AlreadyAttempted(confirmedOld,now,new ThreadInfo{Id=A,HitLimit=false,LastCompleteTs=oldTs}),"Non-limit completion not suppressed across windows");
+            Check(!CodexTrayApp.AlreadyAttempted(confirmedOld,now,new ThreadInfo{Id=A,HitLimit=true}),"Missing completion identity cannot guess duplicate");
+            Check(CodexTrayApp.AlreadyAttempted(new SentRecord{PendingText="fixture"},now,sameLimit),"Pending receipt always blocks automatic replay");
         }
         static T Field<T>(PopupWindow p,string name) where T:class
         {
@@ -1114,7 +1158,7 @@ namespace CodexTray
         {
             try { if(args.Length!=1) return 2; var dir=args[0];
                 Messages(dir); Credits(CodexMonitor.NowEpoch()); ParseCreditData(CodexMonitor.NowEpoch()); Receipts(dir); Recipients(CodexMonitor.NowEpoch()); Preview(CodexMonitor.NowEpoch()); UsageShares(CodexMonitor.NowEpoch()); TokenEvents(CodexMonitor.NowEpoch()); UsageUi(CodexMonitor.NowEpoch()); PetData(dir); PetArtwork(dir);
-                PetDatabase(dir); PetVisibility(dir); Metadata(dir); ConcurrentEditor(); DrawerLayout(); IntegratedEditor(CodexMonitor.NowEpoch()); DrawerPreviewPositions(); ChatViewport(CodexMonitor.NowEpoch()); CalendarUsage(CodexMonitor.NowEpoch()); ExpandedLanguages(CodexMonitor.NowEpoch()); WidgetWindows(CodexMonitor.NowEpoch()); DispatchReservation(CodexMonitor.NowEpoch()); RunningStop(CodexMonitor.NowEpoch()); VerifiedTurnIdentity(); BudgetStopResume(dir,CodexMonitor.NowEpoch()); EarlyReset(CodexMonitor.NowEpoch()); CreditStopUi(CodexMonitor.NowEpoch()); LiveQuotaFallback(CodexMonitor.NowEpoch()); DraftRouteIdentity(); DraftReservationStorage(dir,CodexMonitor.NowEpoch()); NativeDraftReceipt(dir);
+                PetDatabase(dir); PetVisibility(dir); Metadata(dir); ConcurrentEditor(); DrawerLayout(); IntegratedEditor(CodexMonitor.NowEpoch()); DrawerPreviewPositions(); ChatViewport(CodexMonitor.NowEpoch()); CalendarUsage(CodexMonitor.NowEpoch()); ExpandedLanguages(CodexMonitor.NowEpoch()); WidgetWindows(CodexMonitor.NowEpoch()); DispatchReservation(CodexMonitor.NowEpoch()); RunningStop(CodexMonitor.NowEpoch()); VerifiedTurnIdentity(); BudgetStopResume(dir,CodexMonitor.NowEpoch()); EarlyReset(CodexMonitor.NowEpoch()); CreditStopUi(CodexMonitor.NowEpoch()); LiveQuotaFallback(CodexMonitor.NowEpoch()); DraftRouteIdentity(); ComposerReadiness(); DraftReservationStorage(dir,CodexMonitor.NowEpoch()); NativeDraftReceipt(dir);
                 CustomFallbackImage(dir);
                 Console.WriteLine("PASS: "+checks+" offline assertions.");return 0;
             } catch(Exception e){Console.Error.WriteLine("FAIL: "+e);return 1;}

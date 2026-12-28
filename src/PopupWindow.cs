@@ -1737,7 +1737,7 @@ namespace CodexTray
             long? due = CodexTrayApp.DueWindow(_config,ti,_snapshot,now,_snapshot.ObservedResetWindowEpoch,_snapshot.ObservedResetAtEpoch);
             bool recovered = CodexMonitor.HasRecoveredLimit(ti,_snapshot,now);
             long? identity = due ?? (recovered && _snapshot.ObservedResetWindowEpoch.HasValue ? _snapshot.ObservedResetWindowEpoch : reset);
-            if (identity.HasValue && record != null && CodexTrayApp.AlreadyAttempted(record,identity.Value))
+            if (identity.HasValue && record != null && CodexTrayApp.AlreadyAttempted(record,identity.Value,ti))
                 return Loc.T("уже отправлено в этом окне", "already sent for this window", "уже надіслано в цьому вікні");
             if (due.HasValue)
                 return Loc.T("в очереди на проверку", "queued for eligibility check", "у черзі на перевірку");
@@ -2308,7 +2308,7 @@ namespace CodexTray
                 {
                     long? due = CodexTrayApp.DueWindow(_config,ti,_snapshot,now,_snapshot.ObservedResetWindowEpoch,_snapshot.ObservedResetAtEpoch);
                     SentRecord prior;
-                    if (due.HasValue && _config.SentHistory != null && _config.SentHistory.TryGetValue(tid,out prior) && CodexTrayApp.AlreadyAttempted(prior,due.Value))
+                    if (due.HasValue && _config.SentHistory != null && _config.SentHistory.TryGetValue(tid,out prior) && CodexTrayApp.AlreadyAttempted(prior,due.Value,ti))
                     { dotCol = _palette.MutedText; subCol = dotCol; stText = Loc.T("уже отправлено в этом окне", "already sent for this window", "уже надіслано в цьому вікні"); }
                     else
                     { dotCol = Color.FromRgb(0x34,0xD3,0x99); subCol = dotCol; stText = Loc.T("готов к отправке", "Ready to send", "готовий до надсилання"); }
