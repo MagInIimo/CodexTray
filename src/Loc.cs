@@ -70,6 +70,13 @@ namespace CodexTray
         // Columns: Spanish, Brazilian Portuguese, German, French.
         private static readonly Dictionary<string, string[]> Extra = new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
+            { "Image without a pet", new string[] { "Imagen sin mascota", "Imagem sem mascote", "Bild ohne Begleiter", "Image sans compagnon" } },
+            { "Choose image…", new string[] { "Elegir imagen…", "Escolher imagem…", "Bild auswählen…", "Choisir une image…" } },
+            { "Reset image", new string[] { "Restablecer imagen", "Redefinir imagem", "Bild zurücksetzen", "Réinitialiser l’image" } },
+            { "Choose image without a pet", new string[] { "Elegir imagen sin mascota", "Escolher imagem sem mascote", "Ersatzbild auswählen", "Choisir une image sans compagnon" } },
+            { "Images", new string[] { "Imágenes", "Imagens", "Bilder", "Images" } },
+            { "Could not save the image. Choose a local PNG, JPEG or supported WebP up to 16 MB and 4096 × 4096 pixels.", new string[] { "No se pudo guardar la imagen. Elige un PNG, JPEG o WebP compatible local de hasta 16 MB y 4096 × 4096 píxeles.", "Não foi possível salvar a imagem. Escolha um PNG, JPEG ou WebP compatível local de até 16 MB e 4096 × 4096 pixels.", "Das Bild konnte nicht gespeichert werden. Wähle eine lokale PNG-, JPEG- oder unterstützte WebP-Datei mit maximal 16 MB und 4096 × 4096 Pixeln.", "Impossible d’enregistrer l’image. Choisis un PNG, JPEG ou WebP compatible local de 16 Mo et 4096 × 4096 pixels maximum." } },
+            { "Could not reset the image.", new string[] { "No se pudo restablecer la imagen.", "Não foi possível redefinir a imagem.", "Das Bild konnte nicht zurückgesetzt werden.", "Impossible de réinitialiser l’image." } },
             { "continue", new string[] { "continúa", "continue", "weiter", "continue" } },
             { "", new string[] { "hasta ", "até ", "bis ", "jusqu’à " } },
             { " characters", new string[] { " caracteres", " caracteres", " Zeichen", " caractères" } },

@@ -1,11 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Threading;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Animation;
@@ -81,6 +84,11 @@ namespace CodexTray
         private StackPanel _recipientList;
         private ScrollViewer _recipientScroll;
         private int _recipientResizeGeneration;
+        private HwndSource _popupNativeSource;
+        private bool _recipientNativeAnchorActive,_popupAnchorAtTop;
+        private int _recipientAnchorX,_recipientAnchorY,_popupWorkTop=int.MinValue,_popupWorkBottom=int.MaxValue;
+        public bool IsRecipientHeightTransitionActive { get { return _recipientNativeAnchorActive; } }
+        public event Action RecipientHeightTransitionCompleted;
         private string _editingThreadId;
         private string _scopeChoicesKey, _recipientsKey;
         private bool _syncingEditor, _draftDirty;
@@ -131,6 +139,7 @@ namespace CodexTray
         public event Action SupportRequested;
         public event Action UpdateRequested;
         public event Action ColorDialogRequested;
+        public event Action FallbackPortraitRequested;
         public event Action ExitRequested;
 
         public PopupWindow(AppConfig config, bool isLight)
@@ -155,12 +164,21 @@ namespace CodexTray
             TextOptions.SetTextRenderingMode(this, TextRenderingMode.ClearType);
 
             BuildUi();
-            IsVisibleChanged += delegate { if (IsVisible) { _nextPetReadUtc=DateTime.MinValue; RefreshPetOnPoll(); } };
+            SourceInitialized+=delegate
+            {
+                IntPtr hwnd=new WindowInteropHelper(this).Handle;
+                _popupNativeSource=HwndSource.FromHwnd(hwnd);
+                if(_popupNativeSource!=null)_popupNativeSource.AddHook(AnchorNativeRecipientResize);
+                // Do not stack an OS resize transition on our own animation.
+                try { int disable=1;DwmSetWindowAttribute(hwnd,3,ref disable,sizeof(int)); } catch { }
+            };
+            IsVisibleChanged += delegate { if (IsVisible) { _nextPetReadUtc=DateTime.MinValue; RefreshPetOnPoll(); } else if(_recipientNativeAnchorActive)FinishRecipientResize(true); };
         }
 
         public void SetTheme(bool isLight)
         {
             if(_promptEditorOpen){_deferredTheme=isLight;return;}
+            if(_recipientNativeAnchorActive)FinishRecipientResize(true);
             SaveMessageDraft();
             _isLight = isLight;
             _palette = Palette.Create(isLight);
@@ -172,6 +190,7 @@ namespace CodexTray
         public void RebuildForLanguage()
         {
             if(_promptEditorOpen){_deferredLanguage=true;return;}
+            if(_recipientNativeAnchorActive)FinishRecipientResize(true);
             SaveMessageDraft();
             _lastChatListKey = null;
             BuildUi();
@@ -420,6 +439,7 @@ namespace CodexTray
         public void SelectAutomationTab(bool automation)
         {
             if (_automationTab==automation) return;
+            if(_recipientNativeAnchorActive)FinishRecipientResize(true);
             SaveMessageDraft();
             _automationTab=automation;
             ApplyNavigation();
@@ -476,6 +496,12 @@ namespace CodexTray
             _petPortrait=new Border { Width=44,Height=44,CornerRadius=new CornerRadius(10),Margin=new Thickness(0,0,10,0),
                 Background=Theme.FreezeBrush(_palette.CardAltBg),BorderThickness=new Thickness(1),BorderBrush=Theme.FreezeBrush(_palette.CardBorder),
                 VerticalAlignment=VerticalAlignment.Center,ClipToBounds=true };
+            _petPortrait.MouseLeftButtonUp += delegate(object sender,MouseButtonEventArgs e)
+            {
+                if(_config.MemoryOnly || (_currentPet!=null && _currentPet.Icon!=null && !_currentPet.IsCustomImage)) return;
+                e.Handled=true;
+                if(FallbackPortraitRequested!=null) FallbackPortraitRequested();
+            };
             Grid portraitLayers=new Grid();
             _petFallback=Theme.CreateCodexIcon(23,Color.FromRgb(0x38,0xBD,0xF8),Color.FromRgb(0x0F,0x17,0x2A));
             _petFallback.HorizontalAlignment=HorizontalAlignment.Center;_petFallback.VerticalAlignment=VerticalAlignment.Center;
@@ -613,21 +639,25 @@ namespace CodexTray
             bool name=_currentPet!=null && !string.IsNullOrWhiteSpace(_currentPet.Name);
             _petImage.Source=art?_currentPet.Icon:null;
             _petImage.Visibility=art?Visibility.Visible:Visibility.Collapsed;
+            bool custom=art && _currentPet.IsCustomImage;
+            RenderOptions.SetBitmapScalingMode(_petImage,custom?BitmapScalingMode.HighQuality:BitmapScalingMode.NearestNeighbor);
             _petFallback.Visibility=art?Visibility.Collapsed:Visibility.Visible;
             _petName.Text=name?_currentPet.Name:"";
             _petName.Visibility=name?Visibility.Visible:Visibility.Collapsed;
-            SetTip(_petPortrait,name? _currentPet.Name:Loc.T("Текущий питомец не определён; значок Codex","No active pet detected; Codex icon","Активного улюбленця не визначено; значок Codex"));
+            bool canChoose=(!art || custom) && !_config.MemoryOnly;
+            _petPortrait.Cursor=canChoose?Cursors.Hand:Cursors.Arrow;
+            SetTip(_petPortrait,canChoose?Loc.T("Выбрать картинку без питомца","Choose image without a pet","Вибрати зображення без улюбленця"):name?_currentPet.Name:Loc.T("Текущий питомец не определён; значок Codex","No active pet detected; Codex icon","Активного улюбленця не визначено; значок Codex"));
         }
 
         private void RefreshPetOnPoll()
         {
-            if(!IsVisible || _petReadPending || DateTime.UtcNow<_nextPetReadUtc) return;
+            if(_config.MemoryOnly || !IsVisible || _petReadPending || DateTime.UtcNow<_nextPetReadUtc) return;
             _petReadPending=true;
             _nextPetReadUtc=DateTime.UtcNow.AddSeconds(5);
             System.Threading.ThreadPool.QueueUserWorkItem(delegate
             {
                 CodexPetInfo pet=null;
-                try { pet=CodexPet.GetCurrent(); } catch { }
+                try { pet=CustomPortrait.WithFallback(CodexPet.GetCurrent()); } catch { }
                 if(Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
@@ -1418,9 +1448,9 @@ namespace CodexTray
         {
             if(_promptEditorOpen||(_individualView&&string.IsNullOrEmpty(_editingThreadId)))return;
             // Finish a short list transition before locking the primary panel in place.
-            if(IsVisible&&_recipientScroll!=null&&!double.IsNaN(_recipientScroll.Height))
+            if(IsVisible&&_recipientScroll!=null&&(_recipientNativeAnchorActive||!double.IsNaN(_recipientScroll.Height)))
             {
-                FinishRecipientResize();UpdateLayout();
+                FinishRecipientResize(true);UpdateLayout();
             }
             SaveMessageDraft();
             _drawerTarget=_individualView?_editingThreadId:null;
@@ -1708,13 +1738,57 @@ namespace CodexTray
 
         internal static DoubleAnimation MakeRecipientHeightAnimation(double from,double to)
         {
-            return new DoubleAnimation(from,to,TimeSpan.FromMilliseconds(180))
+            return new DoubleAnimation(from,to,TimeSpan.FromMilliseconds(230))
             {
                 EasingFunction=new CubicEase { EasingMode=EasingMode.EaseOut },FillBehavior=FillBehavior.HoldEnd
             };
         }
 
-        private void FinishRecipientResize()
+        [StructLayout(LayoutKind.Sequential)]
+        private struct PopupWindowPos
+        {
+            public IntPtr Hwnd,InsertAfter;
+            public int X,Y,Width,Height;
+            public uint Flags;
+        }
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd,int attribute,ref int value,int size);
+
+        public void SetPopupAnchor(bool taskbarAtTop,int workTop,int workBottom)
+        {
+            _popupAnchorAtTop=taskbarAtTop;_popupWorkTop=workTop;_popupWorkBottom=workBottom;
+        }
+
+        private bool StartNativeRecipientAnchor()
+        {
+            if(_recipientNativeAnchorActive)return true;
+            if(_popupNativeSource==null||!IsVisible||IsPromptEditorOpen)return false;
+            Interop.RECT rect;
+            if(!Interop.GetWindowRect(_popupNativeSource.Handle,out rect)||rect.Bottom<=rect.Top)return false;
+            _recipientAnchorX=rect.Left;_recipientAnchorY=_popupAnchorAtTop?rect.Top:rect.Bottom;
+            _recipientNativeAnchorActive=true;return true;
+        }
+
+        private IntPtr AnchorNativeRecipientResize(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam,ref bool handled)
+        {
+            const int WM_WINDOWPOSCHANGING=0x0046;
+            if(message!=WM_WINDOWPOSCHANGING||!_recipientNativeAnchorActive||lParam==IntPtr.Zero||IsPromptEditorOpen)return IntPtr.Zero;
+            PopupWindowPos pos=(PopupWindowPos)Marshal.PtrToStructure(lParam,typeof(PopupWindowPos));
+            if((pos.Flags&Interop.SWP_NOSIZE)!=0)return IntPtr.Zero;
+            if(pos.Height<=0)return IntPtr.Zero;
+            pos.X=_recipientAnchorX;
+            pos.Y=_popupAnchorAtTop?_recipientAnchorY:Math.Max(_popupWorkTop,_recipientAnchorY-pos.Height);
+            if(_popupAnchorAtTop&&_popupWorkBottom!=int.MaxValue&&pos.Y+pos.Height>_popupWorkBottom)
+                pos.Y=Math.Max(_popupWorkTop,_popupWorkBottom-pos.Height);
+            // WPF normally resizes with SWP_NOMOVE. Move and resize this HWND in the
+            // very same native transaction; no intermediate unanchored frame.
+            pos.Flags&=~Interop.SWP_NOMOVE;
+            Marshal.StructureToPtr(pos,lParam,false);
+            return IntPtr.Zero;
+        }
+
+        private void ResetRecipientAnimation()
         {
             _recipientResizeGeneration++;
             if(_recipientScroll==null)return;
@@ -1722,20 +1796,43 @@ namespace CodexTray
             _recipientScroll.BeginAnimation(HeightProperty,null);
         }
 
-        // Keep SizeToContent active: WPF grows/shrinks the complete native window in
-        // step with this constrained list, while Program.PositionPopup keeps its
-        // lower edge anchored to the taskbar on every SizeChanged frame.
+        private void FinishRecipientResize(bool immediately=false)
+        {
+            ResetRecipientAnimation();
+            if(!_recipientNativeAnchorActive)return;
+            int version=_recipientResizeGeneration;
+            Action release=delegate
+            {
+                if(version!=_recipientResizeGeneration||!_recipientNativeAnchorActive)return;
+                // Process the last automatic measure while the native anchor is still set.
+                if(IsVisible)UpdateLayout();
+                _recipientNativeAnchorActive=false;
+                if(IsVisible&&RecipientHeightTransitionCompleted!=null)RecipientHeightTransitionCompleted();
+            };
+            if(immediately)release();
+            else Dispatcher.BeginInvoke(DispatcherPriority.Loaded,release);
+        }
+
+        // The size-to-content animation remains local to the recipient list. The
+        // HWND hook anchors each real resize atomically; the app's usual positioning
+        // is suspended until the final frame, rather than issuing a second move.
         private void ReflowRecipientHeight(double previousHeight)
         {
             ScrollViewer scroll=_recipientScroll;
             if(scroll==null)return;
             double width=scroll.ActualWidth;
-            FinishRecipientResize();
-            if(!IsVisible||IsPromptEditorOpen||width<20||previousHeight<1)return;
-            scroll.Measure(new Size(width,scroll.MaxHeight));
-            double desired=Math.Max(0,Math.Min(scroll.MaxHeight,scroll.DesiredSize.Height));
+            bool animate=IsVisible&&!IsPromptEditorOpen&&width>=20&&previousHeight>=1;
+            if(animate)StartNativeRecipientAnchor();
+            ResetRecipientAnimation();
+            if(!animate){FinishRecipientResize(true);return;}
+            // The ScrollViewer can return its old cached desired height until the
+            // next arrange. Measure the newly replaced StackPanel rows themselves.
+            double contentWidth=scroll.ViewportWidth>20?scroll.ViewportWidth:width;
+            _recipientList.InvalidateMeasure();
+            _recipientList.Measure(new Size(contentWidth,double.PositiveInfinity));
+            double desired=Math.Max(0,Math.Min(scroll.MaxHeight,_recipientList.DesiredSize.Height));
             double from=Math.Min(scroll.MaxHeight,previousHeight);
-            if(Math.Abs(desired-from)<1)return;
+            if(Math.Abs(desired-from)<1){FinishRecipientResize();return;}
             int version=_recipientResizeGeneration;
             scroll.Height=from;
             DoubleAnimation animation=MakeRecipientHeightAnimation(from,desired);

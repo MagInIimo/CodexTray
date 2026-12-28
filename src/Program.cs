@@ -404,7 +404,8 @@ namespace CodexTray
             WireWidgetEvents(_widget);
 
             _popup.LayoutChanged += delegate { _widget.ApplyConfigChanges(); PositionWidget(true); PositionPopup(); };
-            _popup.SizeChanged += delegate { if (_popup.IsVisible) PositionPopup(); };
+            _popup.SizeChanged += delegate { if (_popup.IsVisible&&!_popup.IsRecipientHeightTransitionActive) PositionPopup(); };
+            _popup.RecipientHeightTransitionCompleted += delegate { if(_popup.IsVisible)PositionPopup(); };
             _popup.SettingsChanged += delegate { _widget.ApplyConfigChanges(); PositionWidget(false); };
             _popup.RefreshThreadsRequested += delegate { DoPoll(true); };
             _popup.SelectCodexFolderRequested += ShowSelectCodexFolder;
@@ -412,6 +413,7 @@ namespace CodexTray
             _popup.SupportRequested += ShowSupport;
             _popup.UpdateRequested += TriggerSelfUpdate;
             _popup.ColorDialogRequested += ShowColorDialog;
+            _popup.FallbackPortraitRequested += delegate { ClosePopup(); CustomPortrait.Choose(_widget); };
             _popup.ExitRequested += Shutdown;
 
             _popup.PreviewKeyDown += delegate(object s, System.Windows.Input.KeyEventArgs e)
@@ -1217,7 +1219,7 @@ namespace CodexTray
 
         private void PositionPopup()
         {
-            if (_popup.IsPromptEditorOpen) return;
+            if (_popup.IsPromptEditorOpen||_popup.IsRecipientHeightTransitionActive) return;
             IntPtr taskbarHwnd;
             Interop.RECT tbRect, trayRect;
             if (!Interop.TryGetTaskbarAnchors(out taskbarHwnd, out tbRect, out trayRect)) return;
@@ -1261,6 +1263,7 @@ namespace CodexTray
             if (left < workLeftDip + 2) left = workLeftDip + 2;
 
             bool taskbarAtTop = tbRect.Bottom <= work.Top + 2;
+            _popup.SetPopupAnchor(taskbarAtTop,work.Top,work.Bottom);
             double top = taskbarAtTop ? workTopDip + 2 : workBottomDip - ph;
             top = Math.Max(workTopDip + 2, Math.Min(top, workBottomDip - ph));
 

@@ -5,9 +5,9 @@
 <h1 align="center">CodexTray</h1>
 <p align="center"><b>Know your limits. Keep your chats moving.</b></p>
 <p align="center">A lightweight native Windows companion for Codex Desktop.</p>
-<p align="center"><b>v2.0.0</b> · Windows 10 / 11 (x64) · 7 languages · MIT</p>
+<p align="center"><b>v2.0.1</b> · Windows 10 / 11 (x64) · 7 languages · MIT</p>
 <p align="center">
-  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.0/CodexTray.exe"><b>Download v2.0.0</b></a> · <a href="CHANGELOG.md">What's new</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Report an issue</a>
+  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.1/CodexTray.exe"><b>Download v2.0.1</b></a> · <a href="CHANGELOG.md">What's new</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Report an issue</a>
 </p>
 <p align="right"><sub>Developed by MagInIimo</sub></p>
 
@@ -19,15 +19,17 @@
 
 ## What's new in 2.0
 
+**v2.0.1:** smoother native panel resizing and a personal fallback picture for the companion area.
+
 ### See the numbers that matter
 
 - Overview displays remaining 5-hour quota, weekly **used** quota, reset times where available, and a refreshable account quota check separate from local log polling. Unavailable quotas are shown as a dash.
 - Daily chat ranking shows each chat's share of **locally observed tokens since local midnight**; it is not a measurement of account quota or credit spend. Missing/deleted logs, other devices and model weighting can affect coverage.
-- The selected Codex pet's name and artwork are shown when locally available, otherwise the standard Codex icon. The artwork comes from the installed app and is not bundled.
+- The selected Codex pet's name and artwork are shown when locally available. Choose your own local fallback picture for when the pet is disabled or unavailable; otherwise the standard Codex icon appears. Installed pet artwork is not bundled.
 
 ### Continue on your terms
 
-- Choose one or several chats in a compact scrollable list. The recipient preview distinguishes ready, waiting and paused chats; its height animates without repositioning the main controls.
+- Choose one or several chats in a compact scrollable list. The recipient preview distinguishes ready, waiting and paused chats; the native panel smoothly resizes while staying anchored rather than jumping as the content changes.
 - Choose **Shared** or **Per chat** prompts. Inactive drafts stay saved, and a one-shot prompt is consumed only after a matching delivery confirmation for its chat. The next message defaults to the localized continuation.
 - Edit long prompts in an integrated resizable drawer that opens on the available side (or overlays the panel on narrow screens). It grows within screen bounds and scrolls, with a character count, Done and Cancel.
 - **Continue now** skips the automatic reset delay, but still verifies quota and the selected chat. Existing composer text or attachments take priority when the selected chat and draft are positively verified; the configured fallback is used only when the composer is confirmed empty. Uncertain delivery pauses without blindly retrying.
@@ -47,9 +49,9 @@
 
 | Platform | Runtime | File | Size |
 |---|---|---|---|
-| Windows 10 / 11 (x64) | `.NET Framework 4.8` (built-in) | [CodexTray.exe v2.0.0](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.0/CodexTray.exe) | 426.5 KiB |
+| Windows 10 / 11 (x64) | `.NET Framework 4.8` (built-in) | [CodexTray.exe v2.0.1](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.1/CodexTray.exe) | 438 KiB |
 
-SHA-256: `07AB7EB0690996E408371879897A52B68157D83F8A56EEBD57EE7FF3F38C9A1A`
+SHA-256: `1576AB57466EFFCA72AAD44299EFE2EDF37F8B8491BE1227274D5B9B2E26BCB2`
 
 Run the EXE to install or update your per-user copy. No administrator rights are needed. All published versions are on the [Releases page](https://github.com/MagInIimo/CodexTray/releases).
 

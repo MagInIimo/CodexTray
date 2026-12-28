@@ -5,9 +5,9 @@
 <h1 align="center">CodexTray</h1>
 <p align="center"><b>Controla tus límites. Sigue avanzando.</b></p>
 <p align="center">Un asistente nativo y ligero de Codex Desktop para Windows.</p>
-<p align="center"><b>v2.0.0</b> · Windows 10 / 11 (x64) · 7 idiomas · MIT</p>
+<p align="center"><b>v2.0.1</b> · Windows 10 / 11 (x64) · 7 idiomas · MIT</p>
 <p align="center">
-  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.0/CodexTray.exe"><b>Descargar v2.0.0</b></a> · <a href="CHANGELOG.md">Novedades</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Notificar un error</a>
+  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.1/CodexTray.exe"><b>Descargar v2.0.1</b></a> · <a href="CHANGELOG.md">Novedades</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Notificar un error</a>
 </p>
 <p align="right"><sub>Desarrollado por MagInIimo</sub></p>
 
@@ -19,15 +19,17 @@
 
 ## Novedades de 2.0
 
+**v2.0.1:** redimensionamiento más fluido del panel nativo e imagen alternativa personalizada para la mascota.
+
 ### Tus límites de un vistazo
 
 - El resumen muestra la cuota restante de 5 horas, el porcentaje semanal **usado** y las horas de reinicio si están disponibles. La consulta periódica de cuota se realiza por separado de la lectura de registros locales; los datos no disponibles se indican con un guion.
 - La clasificación diaria muestra la proporción de **tokens observados localmente desde la medianoche local**, no la cuota de la cuenta ni los créditos gastados. Registros que faltan, otros dispositivos y ponderación de modelos pueden afectar la cobertura.
-- Nombre e imagen de la mascota seleccionada de Codex cuando están disponibles en la aplicación instalada; si no, icono estándar. Las imágenes no se incluyen en el paquete.
+- Nombre e imagen de la mascota de Codex cuando están disponibles en la aplicación instalada. Puedes elegir una imagen local propia si la mascota está desactivada o no disponible; si no, se usa el icono estándar. Las imágenes de mascotas no se incluyen en el paquete.
 
 ### Continuación bajo tu control
 
-- Selecciona uno o varios chats en una lista compacta con desplazamiento. La vista de destinatarios distingue los que están listos, en espera o pausados, y cambia de altura con una animación.
+- Selecciona uno o varios chats en una lista compacta con desplazamiento. La vista distingue los que están listos, en espera o pausados, y el panel nativo cambia de tamaño suavemente manteniendo su anclaje.
 - Los modos **Común** e **Individual** conservan borradores por separado. El texto de un solo uso se consume únicamente con una confirmación de entrega correspondiente a su chat; el siguiente texto predeterminado sigue el idioma elegido.
 - Editor multilínea integrado y redimensionable junto al panel, o superpuesto en pantallas estrechas. Crece dentro de los límites de la pantalla; ofrece desplazamiento, contador de caracteres, Listo y Cancelar.
 - **Continuar ahora** omite la espera automática de reinicio, no las comprobaciones de cuota y destinatario. El texto o los adjuntos existentes en el chat verificado tienen prioridad; el texto configurado solo se usa si el campo se confirma vacío. Una entrega incierta no se reintenta a ciegas.
@@ -47,9 +49,9 @@
 
 | Sistema | Entorno | Archivo | Tamaño |
 |---|---|---|---|
-| Windows 10 / 11 (x64) | `.NET Framework 4.8` | [CodexTray.exe v2.0.0](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.0/CodexTray.exe) | 426.5 KiB |
+| Windows 10 / 11 (x64) | `.NET Framework 4.8` | [CodexTray.exe v2.0.1](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.1/CodexTray.exe) | 438 KiB |
 
-SHA-256: `07AB7EB0690996E408371879897A52B68157D83F8A56EEBD57EE7FF3F38C9A1A`
+SHA-256: `1576AB57466EFFCA72AAD44299EFE2EDF37F8B8491BE1227274D5B9B2E26BCB2`
 
 Ejecuta el EXE para instalar o actualizar tu copia sin permisos de administrador. Todas las versiones publicadas están en [Releases](https://github.com/MagInIimo/CodexTray/releases).
 

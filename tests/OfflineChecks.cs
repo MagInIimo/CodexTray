@@ -1065,11 +1065,57 @@ namespace CodexTray
             BuildPetArchive(p,32,32,false);
             Check(CodexPet.ReadIcon(p,"rocky")==null,"Unsupported sprite geometry rejected");
         }
+        static void CustomFallbackImage(string dir)
+        {
+            string input=Path.Combine(dir,"portrait-source.png"),jpeg=Path.Combine(dir,"portrait-source.jpg"),
+                output=Path.Combine(dir,"portrait-copy.png"),invalid=Path.Combine(dir,"portrait-invalid.png");
+            try
+            {
+                var pixels=new byte[320*192*4];
+                for(int p=0;p<pixels.Length;p+=4) { pixels[p]=64; pixels[p+1]=128; pixels[p+2]=240; pixels[p+3]=255; }
+                var image=System.Windows.Media.Imaging.BitmapSource.Create(320,192,96,96,System.Windows.Media.PixelFormats.Bgra32,null,pixels,320*4);
+                var png=new System.Windows.Media.Imaging.PngBitmapEncoder();
+                png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
+                using(var file=File.Create(input)) png.Save(file);
+                var jpg=new System.Windows.Media.Imaging.JpegBitmapEncoder();
+                jpg.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
+                using(var file=File.Create(jpeg)) jpg.Save(file);
+                Check(CustomPortrait.Import(input,output),"Custom fallback image imported to separate local file");
+                var art=CustomPortrait.Load(output);
+                Check(art!=null&&art.IsFrozen&&art.PixelWidth==192&&art.PixelHeight==192,"Image center-cropped, bounded, and frozen");
+                Check(CustomPortrait.Load(jpeg)!=null,"JPEG accepted by bounded decoder");
+                var custom=CustomPortrait.FallbackFrom(null,output);
+                Check(custom!=null&&custom.IsCustomImage&&custom.Icon!=null&&custom.Name==null,"Unavailable pet has custom picture without misleading pet name");
+                var actual=new CodexPetInfo{Id="hoots",Name="Hoots",Icon=art};
+                Check(object.ReferenceEquals(CustomPortrait.FallbackFrom(actual,output),actual),"Real available pet art has priority");
+                Check(CustomPortrait.FallbackFrom(new CodexPetInfo{Id="hoots",Name="Hoots"},output).IsCustomImage,"Missing decoded pet art uses custom fallback");
+                byte[] original=File.ReadAllBytes(output);
+                File.WriteAllBytes(invalid,new byte[]{1,2,3,4,5});
+                Check(!CustomPortrait.Import(invalid,output)&&Convert.ToBase64String(File.ReadAllBytes(output))==Convert.ToBase64String(original),
+                    "Corrupt image rejected without replacing previous custom image");
+                byte[] huge=File.ReadAllBytes(input); huge[16]=0x7f; File.WriteAllBytes(invalid,huge);
+                Check(CustomPortrait.Load(invalid)==null,"Excessive claimed PNG dimension rejected before decoding");
+                using(var file=File.Create(invalid)) file.SetLength(17L*1024*1024);
+                Check(CustomPortrait.Load(invalid)==null,"Excessive compressed file rejected");
+                Check(CustomPortrait.Import(jpeg,output)&&CustomPortrait.Load(output)!=null,"Replacement saves refreshed local PNG");
+                Check(CustomPortrait.Clear(output)&&CustomPortrait.Clear(output)&&!File.Exists(output),"Reset is idempotent");
+                Check(CustomPortrait.FallbackFrom(null,output)==null&&File.Exists(input),"After reset neutral default is restored, original image intact");
+                foreach(string lang in Loc.SupportedLanguages)
+                {
+                    Loc.SetLanguage(lang);
+                    var caption=Loc.T("Картинка без питомца","Image without a pet","Зображення без улюбленця");
+                    Check(!string.IsNullOrEmpty(caption)&&(lang=="en"||caption!="Image without a pet"),"Custom image menu localized: "+lang);
+                }
+                Loc.SetLanguage("en");
+            }
+            finally { foreach(string p in new[]{input,jpeg,output,invalid}) File.Delete(p); }
+        }
         [STAThread] public static int Main(string[] args)
         {
             try { if(args.Length!=1) return 2; var dir=args[0];
                 Messages(dir); Credits(CodexMonitor.NowEpoch()); ParseCreditData(CodexMonitor.NowEpoch()); Receipts(dir); Recipients(CodexMonitor.NowEpoch()); Preview(CodexMonitor.NowEpoch()); UsageShares(CodexMonitor.NowEpoch()); TokenEvents(CodexMonitor.NowEpoch()); UsageUi(CodexMonitor.NowEpoch()); PetData(dir); PetArtwork(dir);
                 PetDatabase(dir); PetVisibility(dir); Metadata(dir); ConcurrentEditor(); DrawerLayout(); IntegratedEditor(CodexMonitor.NowEpoch()); DrawerPreviewPositions(); ChatViewport(CodexMonitor.NowEpoch()); CalendarUsage(CodexMonitor.NowEpoch()); ExpandedLanguages(CodexMonitor.NowEpoch()); WidgetWindows(CodexMonitor.NowEpoch()); DispatchReservation(CodexMonitor.NowEpoch()); RunningStop(CodexMonitor.NowEpoch()); VerifiedTurnIdentity(); BudgetStopResume(dir,CodexMonitor.NowEpoch()); EarlyReset(CodexMonitor.NowEpoch()); CreditStopUi(CodexMonitor.NowEpoch()); LiveQuotaFallback(CodexMonitor.NowEpoch()); DraftRouteIdentity(); DraftReservationStorage(dir,CodexMonitor.NowEpoch()); NativeDraftReceipt(dir);
+                CustomFallbackImage(dir);
                 Console.WriteLine("PASS: "+checks+" offline assertions.");return 0;
             } catch(Exception e){Console.Error.WriteLine("FAIL: "+e);return 1;}
         }

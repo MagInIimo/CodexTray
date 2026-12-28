@@ -471,9 +471,10 @@ namespace CodexTray
                 {
                     target.FailureReason = Loc.T("Выбранный чат не открылся", "Selected chat did not open", "Вибраний чат не відкрився");
                     target.WindowTouched = true;
+                    bool coldStart = target.Window == IntPtr.Zero;
                     if (!CodexMonitor.OpenThreadDeepLink(target.ThreadId)) return target;
                     int stable = 0;
-                    for (int i = 0; i < 60; i++)
+                    for (int i = 0; i < (coldStart ? 100 : 60); i++) // allow up to 25s for a cold app launch
                     {
                         Thread.Sleep(250);
                         if (!ReadState(target, out routeMatches, out storedDraft, false)) { stable = 0; continue; }
@@ -621,6 +622,12 @@ namespace CodexTray
                     WindowPlacement original = target.OriginalPlacement;
                     if (InputUnchanged(target) && !SetWindowPlacement(target.Window, ref original) && target.WasMinimized && InputUnchanged(target))
                         ShowWindow(target.Window, 6); // best effort if Windows refuses the saved placement
+                }
+                else if (!target.HasOriginalPlacement && InputUnchanged(target))
+                {
+                    // We opened this window solely for continuation. Minimize it instead of
+                    // terminating Codex and risking interruption of the newly started turn.
+                    ShowWindow(target.Window, 6);
                 }
                 // A newly launched Codex stays running. Never kill its process or close any chat.
                 // Restore prior application focus only if the user has not interacted since automation began.

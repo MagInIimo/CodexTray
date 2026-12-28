@@ -2,6 +2,13 @@
 
 All notable changes to **CodexTray** from `v1.0.0` onward. Downloads are available on the [releases page](https://github.com/MagInIimo/CodexTray/releases).
 
+## v2.0.1 — 2026-12-28
+
+- Smooth anchored native panel resizing as content changes, avoiding abrupt movement of the existing controls.
+- Optional user-selected local fallback picture for the companion area when no Codex pet is active or available. If no usable picture is configured, the standard Codex icon remains. Installed pet artwork is neither copied nor bundled.
+- Allow up to 25 seconds to open a closed Codex window for the selected chat. When safe, minimize a newly opened window afterwards rather than terminating a running task; existing windows retain their original placement.
+- Validation: 480 offline assertions and six native window geometry assertions (including rapid re-selection). Run `tests/run-native.ps1` to exercise synthetic invisible HWND resizing on Windows without using real chat data.
+
 ## v2.0.0 — 2026-12-28
 
 ### New interface

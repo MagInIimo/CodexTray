@@ -5,9 +5,9 @@
 <h1 align="center">CodexTray</h1>
 <p align="center"><b>Conheça seus limites. Continue trabalhando.</b></p>
 <p align="center">Um assistente nativo e leve do Codex Desktop para Windows.</p>
-<p align="center"><b>v2.0.0</b> · Windows 10 / 11 (x64) · 7 idiomas · MIT</p>
+<p align="center"><b>v2.0.1</b> · Windows 10 / 11 (x64) · 7 idiomas · MIT</p>
 <p align="center">
-  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.0/CodexTray.exe"><b>Baixar v2.0.0</b></a> · <a href="CHANGELOG.md">Novidades</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Relatar um erro</a>
+  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.1/CodexTray.exe"><b>Baixar v2.0.1</b></a> · <a href="CHANGELOG.md">Novidades</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Relatar um erro</a>
 </p>
 <p align="right"><sub>Desenvolvido por MagInIimo</sub></p>
 
@@ -19,15 +19,17 @@
 
 ## Novidades da versão 2.0
 
+**v2.0.1:** redimensionamento mais suave do painel nativo e imagem alternativa personalizada para o mascote.
+
 ### Seus limites de relance
 
 - A visão geral mostra a cota restante de 5 horas, o percentual semanal **usado** e os horários de reinício, quando disponíveis. A consulta periódica de cota é separada da leitura de logs locais; dados indisponíveis aparecem como um traço.
 - O ranking diário mostra a participação de **tokens observados localmente desde a meia-noite local**, não da cota da conta nem dos créditos gastos. Logs ausentes, outros dispositivos e pesos dos modelos podem afetar a cobertura.
-- Nome e imagem do mascote selecionado do Codex quando disponíveis no aplicativo instalado; caso contrário, ícone padrão. As imagens dos mascotes não fazem parte do pacote.
+- Nome e imagem do mascote do Codex quando disponíveis no aplicativo instalado. Escolha uma imagem local própria para quando o mascote estiver desativado ou indisponível; sem ela, aparece o ícone padrão. As imagens dos mascotes não fazem parte do pacote.
 
 ### Continuação no seu controle
 
-- Selecione um ou vários chats em uma lista compacta com rolagem. A prévia distingue destinatários prontos, aguardando e pausados, com mudança de altura animada.
+- Selecione um ou vários chats em uma lista compacta com rolagem. A prévia distingue destinatários prontos, aguardando e pausados, e o painel nativo redimensiona suavemente mantendo sua âncora.
 - Os modos **Compartilhado** e **Por chat** preservam rascunhos separados. O texto de uso único só é consumido após confirmação de entrega correspondente ao chat; o próximo texto padrão segue o idioma escolhido.
 - Editor multilinha integrado e redimensionável ao lado do painel, ou sobreposto em telas estreitas. Cresce nos limites da tela, com rolagem, contador de caracteres e botões Concluir/Cancelar.
 - **Continuar agora** ignora o atraso automático de reinício, mas não as verificações de cota e destinatário. Texto ou anexos existentes no chat verificado têm prioridade; o texto configurado só é usado se o campo estiver comprovadamente vazio. Uma entrega incerta não é repetida às cegas.
@@ -47,9 +49,9 @@
 
 | Sistema | Ambiente | Arquivo | Tamanho |
 |---|---|---|---|
-| Windows 10 / 11 (x64) | `.NET Framework 4.8` | [CodexTray.exe v2.0.0](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.0/CodexTray.exe) | 426.5 KiB |
+| Windows 10 / 11 (x64) | `.NET Framework 4.8` | [CodexTray.exe v2.0.1](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.1/CodexTray.exe) | 438 KiB |
 
-SHA-256: `07AB7EB0690996E408371879897A52B68157D83F8A56EEBD57EE7FF3F38C9A1A`
+SHA-256: `1576AB57466EFFCA72AAD44299EFE2EDF37F8B8491BE1227274D5B9B2E26BCB2`
 
 Execute o EXE para instalar ou atualizar sua cópia sem exigir administrador. Todas as versões publicadas estão em [Releases](https://github.com/MagInIimo/CodexTray/releases).
 

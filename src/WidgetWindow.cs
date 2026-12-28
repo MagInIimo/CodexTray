@@ -462,6 +462,16 @@ namespace CodexTray
             bgMenu.Items.Add(bgCustom);
             menu.Items.Add(bgMenu);
 
+            MenuItem imageMenu = MakeMenuItem(Loc.T("Картинка без питомца","Image without a pet","Зображення без улюбленця"), false, false, _palette);
+            MenuItem imageChoose = MakeMenuItem(Loc.T("Выбрать картинку…","Choose image…","Вибрати зображення…"), false, false,_palette);
+            imageChoose.Click += delegate { if(!_config.MemoryOnly) Dispatcher.BeginInvoke(new Action(delegate { CustomPortrait.Choose(this); })); };
+            imageMenu.Items.Add(imageChoose);
+            MenuItem imageReset = MakeMenuItem(Loc.T("Сбросить картинку","Reset image","Скинути зображення"), false, false,_palette);
+            imageReset.IsEnabled=CustomPortrait.HasSavedImage;
+            imageReset.Click += delegate { if(!_config.MemoryOnly) Dispatcher.BeginInvoke(new Action(delegate { CustomPortrait.Reset(this); })); };
+            imageMenu.Items.Add(imageReset);
+            menu.Items.Add(imageMenu);
+
             MenuItem ivMenu = MakeMenuItem(Loc.T("Интервал обновления", "Refresh interval"), false, false, _palette);
             AddIntervalItem(ivMenu, Loc.T("1 секунда", "1 second"), 1000);
             AddIntervalItem(ivMenu, Loc.T("2 секунды", "2 seconds"), 2000);
