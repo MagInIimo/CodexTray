@@ -1929,6 +1929,18 @@ namespace CodexTray
             return IsQueueAvailable(ti,ResolveQueueExe());
         }
 
+        internal static bool IsRunningDaemonResponse(string json)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(json) || json.Length>16384) return false;
+                var obj=new JavaScriptSerializer {MaxJsonLength=16384}.DeserializeObject(json) as Dictionary<string,object>;
+                object status;
+                return obj!=null && obj.TryGetValue("status",out status) && string.Equals(status as string,"running",StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
+        }
+
         private static bool IsQueueAvailable(ThreadInfo ti, string exe)
         {
             Guid id;
@@ -1947,15 +1959,100 @@ namespace CodexTray
                 using (Process proc = Process.Start(psi))
                 {
                     if (proc == null) return false;
-                    proc.OutputDataReceived += delegate { };
+                    var output=new StringBuilder();
+                    bool oversized=false;
+                    proc.OutputDataReceived += delegate(object sender,DataReceivedEventArgs e)
+                    {
+                        if (e.Data==null) return;
+                        lock(output) { if(output.Length+e.Data.Length>16384) oversized=true; else output.AppendLine(e.Data); }
+                    };
                     proc.ErrorDataReceived += delegate { };
                     proc.BeginOutputReadLine();
                     proc.BeginErrorReadLine();
                     if (!proc.WaitForExit(3500)) { try { proc.Kill(); } catch { } return false; }
-                    return proc.ExitCode == 0;
+                    proc.WaitForExit();
+                    lock(output) return proc.ExitCode==0 && !oversized && IsRunningDaemonResponse(output.ToString());
                 }
             }
             catch { return false; }
+        }
+
+        public sealed class DaemonReadyToken
+        {
+            internal string Exe, Home;
+            internal long CheckedAt;
+        }
+
+        private static readonly object DaemonStartLock=new object();
+        private static readonly Dictionary<string,long> LastDaemonStart=new Dictionary<string,long>(StringComparer.OrdinalIgnoreCase);
+
+        internal static bool IsDaemonReadyToken(DaemonReadyToken token,string exe,string home,long now)
+        {
+            return token!=null && !string.IsNullOrEmpty(exe) && !string.IsNullOrEmpty(home) &&
+                string.Equals(token.Exe,exe,StringComparison.OrdinalIgnoreCase) && string.Equals(token.Home,home,StringComparison.OrdinalIgnoreCase) &&
+                token.CheckedAt<=now && now-token.CheckedAt<=20;
+        }
+
+        internal static DaemonReadyToken EnsureQueueReady(ThreadInfo ti,Func<ProcessStartInfo,Process> authorizeStart,Func<bool> authorizeProvision,Action<string> log)
+        {
+            string exe=ResolveQueueExe(), home=ThreadHome(ti);
+            Guid id;
+            if (ti==null || !Guid.TryParse(ti.Id,out id) ||
+                string.IsNullOrEmpty(home) || !Directory.Exists(home)) return null;
+            if (IsQueueAvailable(ti,exe)) return new DaemonReadyToken{Exe=exe,Home=home,CheckedAt=NowEpoch()};
+            if (authorizeStart==null || authorizeProvision==null) return null;
+            lock(DaemonStartLock)
+            {
+                long last, now=NowEpoch();
+                if (LastDaemonStart.TryGetValue(home,out last) && now-last<60) return null;
+                LastDaemonStart[home]=now;
+            }
+            if (log!=null) log(Loc.T("Запускаем локальную службу Codex…","Starting local Codex daemon…","Запускаємо локальну службу Codex…"));
+            if (!authorizeProvision()) return null;
+            DaemonReadyToken ready=TryStartDaemon(ti,exe,home,authorizeStart);
+            if (ready!=null) return ready;
+            if (!authorizeProvision()) return null;
+            string complete=DaemonPackage.FindExisting(home);
+            if (!string.IsNullOrEmpty(complete))
+            {
+                if (string.Equals(complete,exe,StringComparison.OrdinalIgnoreCase)) return null;
+                return TryStartDaemon(ti,complete,home,authorizeStart);
+            }
+            if (DaemonPackage.IsCompleteLayout(exe)) return null;
+            complete=DaemonPackage.Provision(home,authorizeProvision,log);
+            return TryStartDaemon(ti,complete,home,authorizeStart);
+        }
+
+        private static DaemonReadyToken TryStartDaemon(ThreadInfo ti,string exe,string home,Func<ProcessStartInfo,Process> authorizeStart)
+        {
+            if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) return null;
+            try
+            {
+                var psi=new ProcessStartInfo(exe,"app-server daemon start");
+                psi.UseShellExecute=false;psi.CreateNoWindow=true;
+                psi.EnvironmentVariables["CODEX_HOME"]=home;
+                psi.RedirectStandardOutput=true;psi.RedirectStandardError=true;
+                using(Process command=authorizeStart(psi))
+                {
+                    if (command==null) return null;
+                    command.OutputDataReceived+=delegate{};
+                    command.ErrorDataReceived+=delegate{};
+                    command.BeginOutputReadLine();command.BeginErrorReadLine();
+                    // This is the short-lived start command, not the daemon itself.
+                    // Never restart, stop, update or bootstrap a running service.
+                    if (!command.WaitForExit(60000)) { try { command.Kill(); } catch {} }
+                    else if (command.ExitCode!=0)
+                        return IsQueueAvailable(ti,exe)?new DaemonReadyToken{Exe=exe,Home=home,CheckedAt=NowEpoch()}:null;
+                }
+                // A zero exit by itself is not readiness: verify the exact same profile.
+                for (int i=0;i<4;i++)
+                {
+                    if (IsQueueAvailable(ti,exe)) return new DaemonReadyToken{Exe=exe,Home=home,CheckedAt=NowEpoch()};
+                    if (i<3) Thread.Sleep(250);
+                }
+            }
+            catch {}
+            return null;
         }
 
         // Windows command lines are limited to 32,767 UTF-16 code units, including quotes.
@@ -1966,7 +2063,7 @@ namespace CodexTray
             return QuoteArg(message).Length + QuoteArg(ti.Cwd).Length < 30000;
         }
         public static QueueSubmission SendViaCli(string codexExe, ThreadInfo ti, string message, Action<string> log,
-                                                  Func<ProcessStartInfo, Process> startAuthorized)
+                                                  Func<ProcessStartInfo, Process> startAuthorized, DaemonReadyToken ready = null)
         {
             if (startAuthorized == null) return QueueSubmission.NotSubmitted;
             if (string.IsNullOrEmpty(codexExe) || !File.Exists(codexExe))
@@ -1980,7 +2077,7 @@ namespace CodexTray
             }
             Guid id;
             if (ti == null || !Guid.TryParse(ti.Id, out id) || string.IsNullOrWhiteSpace(message)) return QueueSubmission.NotSubmitted;
-            if (!IsQueueAvailable(ti,codexExe))
+            if (!IsDaemonReadyToken(ready,codexExe,ThreadHome(ti),NowEpoch()) && !IsQueueAvailable(ti,codexExe))
             {
                 if (log != null) log(Loc.T("Локальный сервер Codex недоступен. Команда запуска: codex app-server daemon start",
                                           "Local Codex server unavailable. Start it with: codex app-server daemon start"));

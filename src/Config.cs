@@ -179,7 +179,7 @@ namespace CodexTray
             HistorySize = 60;
 
             SelectedThreadIds = new List<string>();
-            BufferSec = 60;
+            BufferSec = 10;
             AutoEnabled = true;
             OnlyOnLimit = false;
             SendMethod = "ui";

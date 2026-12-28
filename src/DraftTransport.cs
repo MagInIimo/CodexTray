@@ -817,9 +817,9 @@ namespace CodexTray
                     bool coldStart = target.Window == IntPtr.Zero;
                     if (!CodexMonitor.OpenThreadDeepLink(target.ThreadId)) return target;
                     int stable = 0;
-                    for (int i = 0; i < (coldStart ? 100 : 60); i++) // allow up to 25s for a cold app launch
+                    for (int i = 0; i < (coldStart ? 125 : 75); i++) // allow up to 25s for a cold app launch
                     {
-                        Thread.Sleep(250);
+                        Thread.Sleep(200);
                         if (!ReadState(target, out routeMatches, out storedDraft, false)) { stable = 0; continue; }
                         IntPtr current = UniqueWindow();
                         if (target.Window != IntPtr.Zero && current != target.Window) return target;
@@ -831,7 +831,7 @@ namespace CodexTray
                     target.RouteChanged = !previousRouteMatches;
                     target.RouteTransitionProven = target.RouteChanged;
                 }
-                else Thread.Sleep(350); // allow a persisted draft's debounced metadata to settle
+                // Exact composer is verified twice below; no fixed wait on an already-open chat.
                 target.FailureReason = Loc.T("Маршрут выбранного чата не подтверждён", "Selected chat route is not verified", "Маршрут вибраного чату не підтверджено");
                 if (!ReadState(target, out routeMatches, out storedDraft, false) || !routeMatches) return target;
                 // Fast path: exact selected composer already stable, do not move or maximize.
@@ -867,7 +867,7 @@ namespace CodexTray
                 int layoutStable = 0;
                 for (int i = 0; i < 16; i++)
                 {
-                    Thread.Sleep(250);
+                    Thread.Sleep(200);
                     WindowPlacement currentPlacement;
                     if (Interop.GetForegroundWindow() != target.Window && i == 3 &&
                         ReadState(target, out routeMatches, out storedDraft, false) && routeMatches) AcquireForeground(target);

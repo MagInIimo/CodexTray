@@ -1043,7 +1043,7 @@ namespace CodexTray
                             // Bound retries even when the global poll allows sending but this thread's
                             // permission, receipt log, reservation or transport preflight is unavailable.
                             // Explicit manual sends still bypass this automatic backoff.
-                            _transportRetryAfter[listed.Id] = CodexMonitor.NowEpoch() + 60;
+                            _transportRetryAfter[listed.Id] = CodexMonitor.NowEpoch() + 15;
                         }
                     }
                 }
@@ -1102,14 +1102,46 @@ namespace CodexTray
         private void DispatchVerifiedDraft(ThreadInfo candidate, bool automatic, CodexSnapshot fresh, DraftTarget draft)
         {
             bool existing = draft.State == DraftState.Occupied;
-            if (!existing && !CodexMonitor.IsQueueAvailable(candidate))
+            CodexMonitor.DaemonReadyToken ready=null;
+            if (!existing)
             {
-                SetLog(Loc.T("Пауза: локальная служба Codex недоступна. Запустите codex app-server daemon start.",
-                             "Paused: local Codex daemon unavailable. Run codex app-server daemon start.",
-                             "Пауза: локальна служба Codex недоступна. Запустіть codex app-server daemon start."));
-                return;
+                Func<bool> mayProvision=delegate
+                {
+                    if (_shuttingDown || !CodexMonitor.RefreshSpendPermission(fresh,candidate)) return false;
+                    ThreadInfo latest=_monitor.RefreshSingleThread(candidate);
+                    if (latest==null || latest.InProgress || !SameAutoTurnSnapshot(candidate,latest)) return false;
+                    bool allowed=false;
+                    _widget.Dispatcher.Invoke(new Action(delegate
+                    {
+                        allowed=!_shuttingDown&&!_folderPickerOpen&&!_popup.IsPromptEditorOpen &&
+                            MaySubmitReserved(_config,candidate.Id,automatic,fresh,CodexMonitor.NowEpoch()) &&
+                            (!automatic || IsAutoRecipient(_config,candidate,fresh)) &&
+                            DraftTransport.Verify(draft,DraftState.Empty);
+                    }));
+                    return allowed;
+                };
+                ready=CodexMonitor.EnsureQueueReady(candidate,delegate(ProcessStartInfo psi)
+                {
+                    if (!mayProvision()) return null;
+                    Process started=null;
+                    _widget.Dispatcher.Invoke(new Action(delegate
+                    {
+                        if (_shuttingDown || _folderPickerOpen || _popup.IsPromptEditorOpen ||
+                            !MaySubmitReserved(_config,candidate.Id,automatic,fresh,CodexMonitor.NowEpoch()) ||
+                            (automatic && !IsAutoRecipient(_config,candidate,fresh)) ||
+                            !DraftTransport.Verify(draft,DraftState.Empty)) return;
+                        started=Process.Start(psi);
+                    }));
+                    return started;
+                },mayProvision,SetLog);
+                if (ready==null)
+                {
+                    SetLog(Loc.T("Локальная служба Codex недоступна [Q01/Q03]","Local Codex daemon unavailable [Q01/Q03]","Локальна служба Codex недоступна [Q01/Q03]"));
+                    return;
+                }
             }
-            if (!CodexMonitor.RefreshSpendPermission(fresh, candidate)) { SetLog(CreditPauseText()); return; }
+            // The initial quota read is checked again immediately before the actual queue or
+            // native Send. Avoid an unnecessary third app-server connection after opening.
             ThreadInfo before = _monitor.RefreshSingleThread(candidate);
             if (before == null || before.InProgress || _shuttingDown) return;
             if (automatic && !SameAutoTurnSnapshot(candidate,before)) return;
@@ -1118,7 +1150,7 @@ namespace CodexTray
                                             "Немає журналу для перевірки доставки: ") + Short(candidate.Title)); return; }
             SentRecord reservation = null;
             SentRecord previousReservation = null;
-            string msg = null, method = null;
+            string msg = null;
             _widget.Dispatcher.Invoke(new Action(delegate
             {
                 long now = CodexMonitor.NowEpoch();
@@ -1163,7 +1195,6 @@ namespace CodexTray
                                  "Повідомлення задовге для команди Codex. Скоротіть текст або поділіть на частини; чернетку збережено."));
                     return;
                 }
-                method = _config.SendMethod ?? "ui";
                 SentRecord rec = new SentRecord { ResetEpoch = ReservationResetEpoch(_config,candidate,window,old),
                     CompleteTs = before.LastCompleteTs, PendingText = msg, PendingExistingDraft = existing, PendingOffset = offset, PendingPerChat = _config.UsePerChatMessages };
                 if (_config.SentHistory == null) _config.SentHistory = new Dictionary<string, SentRecord>();
@@ -1238,9 +1269,8 @@ namespace CodexTray
                 }));
                 return authorized;
             };
-            QueueSubmission result = existing ? DraftTransport.TryInvoke(draft, invokeAuthorized, SetLog) : method == "cli"
-                ? CodexMonitor.SendViaCli(_codexExe, candidate, msg, SetLog, startAuthorized)
-                : CodexMonitor.SendViaUi(candidate, _config, msg, SetLog, _monitor, before, startAuthorized);
+            QueueSubmission result = existing ? DraftTransport.TryInvoke(draft, invokeAuthorized, SetLog)
+                : CodexMonitor.SendViaCli(ready.Exe,candidate,msg,SetLog,startAuthorized,ready);
             if (result == QueueSubmission.NotSubmitted)
             {
                 if (!_shuttingDown) _widget.Dispatcher.Invoke(new Action(delegate
@@ -1264,9 +1294,7 @@ namespace CodexTray
                 if (!submitted) break;
                 Thread.Sleep(650);
             } while (CodexMonitor.NowEpoch() <= deadline);
-            SetLog(Loc.T("Нет подтверждения; автоматического повтора не будет: ",
-                         "No receipt; will not automatically retry: ",
-                         "Немає підтвердження; автоматичного повтору не буде: ") + Short(candidate.Title));
+            SetLog(Loc.T("Нет подтверждения; автоматического повтора не будет: ","No receipt; will not automatically retry: ","Немає підтвердження; автоматичного повтору не буде: ") + Short(candidate.Title));
         }
 
         private void SetLog(string msg)

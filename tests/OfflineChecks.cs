@@ -30,6 +30,14 @@ namespace CodexTray
             var cfg=Config();
             Check(!cfg.AllowCredits,"New configs cannot opt in to paid credits implicitly");
             Check(!cfg.OnlyOnLimit,"Fresh setup defaults to continuous mode only for explicitly selected chats");
+            Check(cfg.BufferSec==10,"Fresh reset buffer is ten seconds");
+            long tick=CodexMonitor.NowEpoch();
+            Check(DaemonPackage.IsSafeArchiveEntry("bin/codex.exe")&&DaemonPackage.IsSafeArchiveEntry("codex-package.json"),"Official package entry names allowed");
+            foreach(string path in new[]{"../bin/codex.exe","bin/../codex.exe","/bin/codex.exe","bin/C:bad","bin//bad","bin/bad.","elsewhere/file"})
+                Check(!DaemonPackage.IsSafeArchiveEntry(path),"Unsafe archive entry rejected: "+path);
+            var token=new CodexMonitor.DaemonReadyToken{Exe=@"C:\App\codex.exe",Home=@"E:\Codex",CheckedAt=tick};
+            Check(CodexMonitor.IsDaemonReadyToken(token,token.Exe,token.Home,tick+2),"Fresh readiness token scoped to exact executable and home");
+            Check(!CodexMonitor.IsDaemonReadyToken(token,token.Exe,@"C:\Other",tick+2)&&!CodexMonitor.IsDaemonReadyToken(token,token.Exe,token.Home,tick+21),"Daemon token cannot authorize another home or stale readiness");
             Check(!cfg.ShowUsedQuota,"Widget defaults to remaining quota display");
             Check(!cfg.UsePerChatMessages,"Shared is default");
             cfg.SetCommonMessage("common"); cfg.SetThreadMessage(B,"B only");
@@ -528,6 +536,9 @@ namespace CodexTray
             Check(CodexTrayApp.AlreadyAttempted(new SentRecord{ResetEpoch=now-100,CompleteTs=oldTs},now,new ThreadInfo{Id=A,HitLimit=true,LastCompleteTs=newTs}),"Same-window drift still blocks automatic replay");
             Check(CodexTrayApp.AlreadyAttempted(new SentRecord{ResetEpoch=0,CompleteTs=oldTs},now,sameLimit),"Manually confirmed unchanged completion blocks automatic replay");
             Check(!CodexTrayApp.AlreadyAttempted(confirmedOld,now,new ThreadInfo{Id=A,HitLimit=false,LastCompleteTs=oldTs}),"Non-limit completion not suppressed across windows");
+            Check(CodexMonitor.IsRunningDaemonResponse("{\"status\":\"running\",\"appServerVersion\":\"0.180.0\"}") &&
+                  !CodexMonitor.IsRunningDaemonResponse("{\"status\":\"stopped\"}") &&
+                  !CodexMonitor.IsRunningDaemonResponse("random"),"Only verified running daemon is ready");
             Check(!CodexTrayApp.AlreadyAttempted(confirmedOld,now,new ThreadInfo{Id=A,HitLimit=true}),"Missing completion identity cannot guess duplicate");
             Check(CodexTrayApp.AlreadyAttempted(new SentRecord{PendingText="fixture"},now,sameLimit),"Pending receipt always blocks automatic replay");
         }
