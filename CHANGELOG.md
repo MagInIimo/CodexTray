@@ -18,6 +18,7 @@ All notable changes to **CodexTray** from `v1.0.0` onward. Downloads are availab
 - One-shot text is consumed only after a matching confirmed receipt for its own chat. Long prompts are preserved and oversized Windows command lines are rejected instead of truncating the message.
 - Verified selected-chat composer handling prioritizes existing text and attachments. A configured fallback is used only when the selected chat and its empty composer are positively verified. Uncertain route, composer state or delivery pauses rather than sending or blindly retrying.
 - Manual Continue skips the automatic reset delay while retaining quota and destination checks. Recovered quota states no longer show an obsolete reset wait.
+- Updated composer discovery for current Codex Work and docked layouts, including focused editors and native accessibility confirmation of the active sidebar row. Mouse movement alone no longer cancels selected-chat dispatch; exact route, destination and composer checks remain mandatory. Current and legacy rollout receipt formats are supported.
 - UUID-addressed fallback requires a running local Codex daemon; unavailable service pauses without consuming a draft. Start it explicitly using `codex app-server daemon start`.
 
 ### Quota and credit protection
@@ -27,7 +28,7 @@ All notable changes to **CodexTray** from `v1.0.0` onward. Downloads are availab
 
 ### Validation
 
-- Added offline tests for quota handling, prompt persistence, receipt matching, transport policy, localization, local usage and companion discovery, and UI animation behavior. Run `tests/run-offline.ps1` to exercise synthetic fixtures without external message dispatch.
+- Added offline tests for quota handling, prompt persistence, receipt matching, transport policy, localization, local usage and companion discovery, and UI animation behavior. Run `tests/run-offline.ps1` to exercise synthetic fixtures without external message dispatch. This build passed 461 assertions; a real selected-chat existing-draft submission and its receipt were also confirmed. Live interruption remains best effort.
 
 ## v1.0.13 — 2026-12-28
 

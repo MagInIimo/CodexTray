@@ -968,7 +968,8 @@ namespace CodexTray
                 {
                     SetLog(Loc.T("Пауза: не удалось безопасно проверить выбранный чат и его черновик: ",
                         "Paused: could not safely verify the selected chat and its draft: ",
-                        "Пауза: не вдалося безпечно перевірити вибраний чат і його чернетку: ") + Short(candidate.Title));
+                        "Пауза: не вдалося безпечно перевірити вибраний чат і його чернетку: ") + Short(candidate.Title) +
+                        (string.IsNullOrEmpty(draft.FailureReason) ? "" : " · " + draft.FailureReason));
                     return;
                 }
                 DispatchVerifiedDraft(candidate, automatic, fresh, draft);

@@ -22,7 +22,9 @@ namespace CodexTray
         internal DraftTransport.WindowPlacement OriginalPlacement;
         internal uint OriginalProcessId;
         internal uint InputStamp;
+        internal bool HasInputStamp;
         internal string Title;
+        internal string FailureReason;
         public void Dispose() { DraftTransport.RestoreWindow(this); }
     }
 
@@ -51,6 +53,33 @@ namespace CodexTray
         [DllImport("user32.dll")] private static extern bool SetWindowPlacement(IntPtr window, ref WindowPlacement placement);
         [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
         [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr window);
+        [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr window);
+        [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint from, uint to, bool attach);
+        [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+
+        private static bool AcquireForeground(DraftTarget target)
+        {
+            bool route, stored;
+            if (!ReadState(target, out route, out stored, false) || !route || UniqueWindow() != target.Window) return false;
+            if (Interop.GetForegroundWindow() == target.Window) return true;
+            SetForegroundWindow(target.Window);
+            if (Interop.GetForegroundWindow() == target.Window) return true;
+            IntPtr previous = Interop.GetForegroundWindow();
+            uint unused;
+            uint previousThread = previous == IntPtr.Zero ? 0 : GetWindowThreadProcessId(previous, out unused);
+            uint currentThread = GetCurrentThreadId();
+            bool attached = false;
+            try
+            {
+                if (!ReadState(target, out route, out stored, false) || !route || UniqueWindow() != target.Window) return false;
+                if (previousThread != 0 && previousThread != currentThread) attached = AttachThreadInput(previousThread, currentThread, true);
+                if (UniqueWindow() != target.Window) return false;
+                BringWindowToTop(target.Window);
+                SetForegroundWindow(target.Window);
+            }
+            finally { if (attached) AttachThreadInput(previousThread, currentThread, false); }
+            return Interop.GetForegroundWindow() == target.Window;
+        }
 
         private static bool TryPlacement(IntPtr window, out WindowPlacement placement)
         {
@@ -69,12 +98,7 @@ namespace CodexTray
         private static bool InputUnchanged(DraftTarget target)
         {
             uint stamp;
-            return TryInputStamp(out stamp) && stamp == target.InputStamp;
-        }
-
-        private static bool IdleSince(uint stamp, int milliseconds)
-        {
-            return unchecked((uint)Environment.TickCount - stamp) >= (uint)milliseconds;
+            return target.HasInputStamp && TryInputStamp(out stamp) && stamp == target.InputStamp;
         }
 
         private static JavaScriptSerializer Serializer()
@@ -130,10 +154,18 @@ namespace CodexTray
             "Envoyer", "Envoyer le message", "Envoyer un message", "Envoyer la demande"
         };
 
+        internal static bool HasClassToken(string className, string token)
+        {
+            if (string.IsNullOrEmpty(className) || string.IsNullOrEmpty(token)) return false;
+            foreach (string part in className.Split((char[])null, StringSplitOptions.RemoveEmptyEntries))
+                if (string.Equals(part, token, StringComparison.Ordinal)) return true;
+            return false;
+        }
+
         private static bool IsSend(AutomationElement element)
         {
             if (element.Current.ControlType != ControlType.Button || element.Current.IsOffscreen ||
-                (element.Current.ClassName ?? "").IndexOf("size-token-button-composer", StringComparison.Ordinal) < 0) return false;
+                !HasClassToken(element.Current.ClassName, "size-token-button-composer")) return false;
             foreach (string name in SendNames)
                 if (string.Equals(element.Current.Name, name, StringComparison.OrdinalIgnoreCase)) return true;
             return false;
@@ -203,7 +235,7 @@ namespace CodexTray
             AutomationElement pane = edit;
             for (int i = 0; i < 7 && pane != null; i++, pane = walker.GetParent(pane))
             {
-                if ((pane.Current.ClassName ?? "").IndexOf("thread-pane", StringComparison.Ordinal) < 0) continue;
+                if (!IsThreadPaneClass(pane.Current.ClassName)) continue;
                 var paneBounds = pane.Current.BoundingRectangle;
                 for (int j = 0; j < 4 && pane != null; j++, pane = walker.GetParent(pane))
                 {
@@ -221,19 +253,115 @@ namespace CodexTray
             return false;
         }
 
+        // The current Codex renderer exposes aria-current=page on its selected sidebar row,
+        // but the legacy .NET UIA wrapper omits AriaProperties. Use the documented native UIA
+        // interface to read precisely that property, not CSS selectors or a generic title match.
+        [ComImport, Guid("30cbe57d-d9d0-452a-ab13-7ac5ac4825ee"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface NativeAutomation
+        {
+            void Slot01(); void Slot02(); void Slot03();
+            NativeElement ElementFromHandle(IntPtr window);
+            void Slot05(); void Slot06(); void Slot07(); void Slot08(); void Slot09(); void Slot10();
+            void Slot11(); void Slot12(); void Slot13(); void Slot14(); void Slot15(); void Slot16();
+            void Slot17(); void Slot18(); void Slot19(); void Slot20();
+            NativeCondition CreatePropertyCondition(int property, [MarshalAs(UnmanagedType.Struct)] object value);
+        }
+        [ComImport, Guid("352ffba8-0973-437c-a61f-f64cafd81df9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface NativeCondition { }
+        [ComImport, Guid("d22108aa-8ac5-49a5-837b-37bbb3d7591e"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface NativeElement
+        {
+            void Slot01(); void Slot02(); void Slot03();
+            NativeElementArray FindAll(int scope, NativeCondition condition);
+            void Slot05(); void Slot06(); void Slot07();
+            [return: MarshalAs(UnmanagedType.Struct)] object GetCurrentPropertyValue(int property);
+        }
+        [ComImport, Guid("14314595-b4bc-4055-95f2-58f2e42c9855"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface NativeElementArray
+        {
+            int Length { get; }
+            NativeElement GetElement(int index);
+        }
+
+        internal static bool IsCurrentPage(string ariaProperties)
+        {
+            if (string.IsNullOrEmpty(ariaProperties)) return false;
+            foreach (string field in ariaProperties.Split(';'))
+                if (string.Equals(field.Trim(), "current=page", StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        private static void ReleaseCom(object instance)
+        {
+            if (instance != null && Marshal.IsComObject(instance)) try { Marshal.ReleaseComObject(instance); } catch { }
+        }
+
+        private static bool ActiveSidebarTitle(IntPtr window, string title)
+        {
+            if (window == IntPtr.Zero || string.IsNullOrWhiteSpace(title)) return false;
+            NativeAutomation automation = null;
+            NativeElement root = null;
+            NativeCondition match = null;
+            NativeElementArray elements = null;
+            try
+            {
+                automation = (NativeAutomation)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("ff48dba4-60ef-4201-aa87-54103eef594e")));
+                root = automation.ElementFromHandle(window);
+                match = automation.CreatePropertyCondition(30005, title); // UIA_NamePropertyId
+                elements = root.FindAll(4, match); // TreeScope_Descendants
+                if (elements.Length > 50) return false;
+                int active = 0;
+                for (int i = 0; i < elements.Length; i++)
+                {
+                    NativeElement e = null;
+                    try
+                    {
+                        e = elements.GetElement(i);
+                        if (!Equals(e.GetCurrentPropertyValue(30003), 50000) || // UIA_ButtonControlTypeId
+                            !Equals(e.GetCurrentPropertyValue(30022), false) || // UIA_IsOffscreenPropertyId
+                            !HasClassToken(e.GetCurrentPropertyValue(30012) as string, "sidebar-item")) continue;
+                        if (IsCurrentPage(e.GetCurrentPropertyValue(30102) as string)) active++; // UIA_AriaPropertiesPropertyId
+                    }
+                    finally { ReleaseCom(e); }
+                }
+                return active == 1;
+            }
+            catch { return false; }
+            finally { ReleaseCom(elements); ReleaseCom(match); ReleaseCom(root); ReleaseCom(automation); }
+        }
+
+        internal static bool IsThreadPaneClass(string className)
+        {
+            // Docked Dot conversation and Codex Work's transcript use different verified containers.
+            return HasClassToken(className, "thread-pane") || HasClassToken(className, "thread-scroll-container");
+        }
+
+        private static bool InThreadPane(AutomationElement edit)
+        {
+            var walker = TreeWalker.ControlViewWalker;
+            for (int i = 0; i < 7 && edit != null; i++, edit = walker.GetParent(edit))
+                if (IsThreadPaneClass(edit.Current.ClassName)) return true;
+            return false;
+        }
+
         private static DraftState Composer(DraftTarget target, bool storedDraft, out AutomationElement button)
         {
             button = null;
-            if (!HasSingleAppWindow(target.Window) || !InputUnchanged(target)) return DraftState.Unknown;
+            target.FailureReason = Loc.T("Окно Codex не подтверждено", "Codex window is not verified", "Вікно Codex не підтверджено");
+            if (!HasSingleAppWindow(target.Window)) return DraftState.Unknown;
             try
             {
+                target.FailureReason = Loc.T("Редактор сообщения не найден однозначно", "Message composer is not unique", "Редактор повідомлення не знайдено однозначно");
                 var win = AutomationElement.FromHandle(target.Window);
                 var edits = win.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit));
                 AutomationElement edit = null;
                 foreach (AutomationElement e in edits)
-                    if (!e.Current.IsOffscreen && e.Current.IsEnabled && string.Equals(e.Current.ClassName, "ProseMirror", StringComparison.Ordinal))
+                    if (!e.Current.IsOffscreen && e.Current.IsEnabled && HasClassToken(e.Current.ClassName, "ProseMirror"))
                     { if (edit != null) return DraftState.Unknown; edit = e; }
-                if (edit == null || !TitleInHeader(edit, target.Title)) return DraftState.Unknown;
+                if (edit == null || !InThreadPane(edit)) return DraftState.Unknown;
+                target.FailureReason = Loc.T("Активный чат не подтверждён интерфейсом", "Active chat is not verified by the interface", "Активний чат не підтверджено інтерфейсом");
+                if (!TitleInHeader(edit, target.Title) && !ActiveSidebarTitle(target.Window, target.Title)) return DraftState.Unknown;
+                target.FailureReason = Loc.T("Кнопка отправки не найдена однозначно", "Send button is not unique", "Кнопку надсилання не знайдено однозначно");
 
                 var walker = TreeWalker.ControlViewWalker;
                 var group = walker.GetParent(edit);
@@ -244,8 +372,11 @@ namespace CodexTray
                 if (button == null || !Same(walker.GetParent(button), group)) return DraftState.Unknown;
                 object invoke;
                 if (!button.TryGetCurrentPattern(InvokePattern.Pattern, out invoke)) return DraftState.Unknown;
-                if (button.Current.IsEnabled) return DraftState.Occupied; // text OR attachment; no draft content extraction
-                if (storedDraft || !ConfirmBlank(edit)) return DraftState.Unknown;
+                if (button.Current.IsEnabled) { target.FailureReason = null; return DraftState.Occupied; } // text OR attachment; no draft content extraction
+                target.FailureReason = Loc.T("Черновик есть, но кнопка отправки пока недоступна", "Draft exists but Send is currently disabled", "Чернетка є, але кнопка надсилання поки недоступна");
+                if (storedDraft) return DraftState.Unknown;
+                target.FailureReason = Loc.T("Пустой редактор не подтверждён", "Empty composer is not verified", "Порожній редактор не підтверджено");
+                if (!ConfirmBlank(edit)) return DraftState.Unknown;
 
                 // A disabled Send control could mean a pending upload or another disabled state.
                 // Check the *same* composer group for attachment/removal/progress controls as well.
@@ -261,6 +392,7 @@ namespace CodexTray
                          name.StartsWith("Видалити ", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Eliminar ", StringComparison.OrdinalIgnoreCase) ||
                          name.StartsWith("Remover ", StringComparison.OrdinalIgnoreCase))) return DraftState.Unknown;
                 }
+                target.FailureReason = null;
                 return DraftState.Empty;
             }
             catch { button = null; return DraftState.Unknown; }
@@ -302,7 +434,7 @@ namespace CodexTray
 
         internal static DraftTarget Probe(ThreadInfo ti, Action<string> log, bool manual = false)
         {
-            var target = new DraftTarget { State = DraftState.Unknown };
+            var target = new DraftTarget { State = DraftState.Unknown, FailureReason = Loc.T("Неверный или неподдерживаемый чат", "Invalid or unsupported chat", "Неправильний або непідтримуваний чат") };
             Guid id;
             if (ti == null || !Guid.TryParseExact(ti.Id, "D", out id) || string.IsNullOrEmpty(ti.FilePath)) return target;
             string home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex");
@@ -314,17 +446,15 @@ namespace CodexTray
                 string suffix = " \u00b7 " + target.ThreadId.Substring(0, 8);
                 if (!string.IsNullOrEmpty(target.Title) && target.Title.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
                     target.Title = target.Title.Substring(0, target.Title.Length - suffix.Length);
-                uint stamp;
-                if (!TryInputStamp(out stamp)) return target;
-                target.InputStamp = stamp;
-                // An explicit Continue click can proceed sooner than unattended automation,
-                // but any subsequent user input must still cancel the probe.
-                int idleMs = manual ? 500 : 2500;
-                for (int i = 0; i < 10 && !IdleSince(stamp, idleMs); i++) { Thread.Sleep(250); if (!InputUnchanged(target)) return target; }
-                if (!InputUnchanged(target) || !IdleSince(stamp, idleMs)) return target;
+                // Input timestamps are solely for best-effort restoration of the previous window.
+                // Ordinary mouse/keyboard activity is not a dispatch condition. Exact selected
+                // route, current page and composer identity are checked again at submission.
+                target.HasInputStamp = TryInputStamp(out target.InputStamp);
                 bool routeMatches, storedDraft;
+                target.FailureReason = Loc.T("Не удалось прочитать состояние рабочего чата", "Could not read the desktop chat state", "Не вдалося прочитати стан робочого чату");
                 if (!ReadState(target, out routeMatches, out storedDraft, true)) return target;
                 target.PreviousWindow = Interop.GetForegroundWindow();
+                target.FailureReason = Loc.T("Окно Codex не найдено однозначно", "Codex window is not unique", "Вікно Codex не знайдено однозначно");
                 bool ambiguous;
                 target.Window = UniqueWindow(out ambiguous);
                 if (ambiguous) return target;
@@ -339,11 +469,11 @@ namespace CodexTray
                 bool previousRouteMatches = routeMatches;
                 if (!routeMatches || !HasSingleAppWindow(target.Window))
                 {
-                    if (!InputUnchanged(target)) return target;
+                    target.FailureReason = Loc.T("Выбранный чат не открылся", "Selected chat did not open", "Вибраний чат не відкрився");
                     target.WindowTouched = true;
                     if (!CodexMonitor.OpenThreadDeepLink(target.ThreadId)) return target;
                     int stable = 0;
-                    for (int i = 0; i < 60 && InputUnchanged(target); i++)
+                    for (int i = 0; i < 60; i++)
                     {
                         Thread.Sleep(250);
                         if (!ReadState(target, out routeMatches, out storedDraft, false)) { stable = 0; continue; }
@@ -357,31 +487,40 @@ namespace CodexTray
                     target.RouteChanged = !previousRouteMatches;
                 }
                 else Thread.Sleep(350); // allow a persisted draft's debounced metadata to settle
-                if (!InputUnchanged(target) || !ReadState(target, out routeMatches, out storedDraft, false) || !routeMatches) return target;
+                target.FailureReason = Loc.T("Маршрут выбранного чата не подтверждён", "Selected chat route is not verified", "Маршрут вибраного чату не підтверджено");
+                if (!ReadState(target, out routeMatches, out storedDraft, false) || !routeMatches) return target;
                 // Maximize the exact positively identified Codex window for a consistent composer layout.
-                // Do not maximize an unrelated foreground window or race with active user interaction.
-                if (target.Window == IntPtr.Zero || UniqueWindow() != target.Window || !InputUnchanged(target)) return target;
+                // Do not maximize an unrelated foreground window.
+                if (target.Window == IntPtr.Zero || UniqueWindow() != target.Window) return target;
                 WindowPlacement beforeMaximize;
                 if (!TryPlacement(target.Window, out beforeMaximize)) return target;
+                target.FailureReason = Loc.T("Не удалось активировать и развернуть Codex", "Could not activate and maximize Codex", "Не вдалося активувати й розгорнути Codex");
                 if (beforeMaximize.ShowCommand != 3 || !HasSingleAppWindow(target.Window))
                 {
                     target.WindowTouched = true;
                     ShowWindow(target.Window, 3); // SW_MAXIMIZE (including a previously minimized Codex window)
-                    if (InputUnchanged(target) && Interop.GetForegroundWindow() != target.Window) SetForegroundWindow(target.Window);
+                    if (Interop.GetForegroundWindow() != target.Window) AcquireForeground(target);
                 }
                 int layoutStable = 0;
-                for (int i = 0; i < 16 && InputUnchanged(target); i++)
+                for (int i = 0; i < 16; i++)
                 {
                     Thread.Sleep(250);
                     WindowPlacement currentPlacement;
+                    if (Interop.GetForegroundWindow() != target.Window && i == 3 &&
+                        ReadState(target, out routeMatches, out storedDraft, false) && routeMatches) AcquireForeground(target);
                     if (!HasSingleAppWindow(target.Window) || !TryPlacement(target.Window, out currentPlacement) ||
                         currentPlacement.ShowCommand != 3 || !ReadState(target, out routeMatches, out storedDraft, false) || !routeMatches)
                     { layoutStable = 0; continue; }
                     if (++layoutStable >= 3) break;
                 }
-                if (layoutStable < 3 || !InputUnchanged(target)) return target;
+                if (layoutStable < 3) return target;
                 AutomationElement button;
                 target.State = Composer(target, storedDraft, out button);
+                if (target.State != DraftState.Unknown && (!ReadState(target, out routeMatches, out storedDraft, false) || !routeMatches || !HasSingleAppWindow(target.Window)))
+                {
+                    target.State = DraftState.Unknown;
+                    target.FailureReason = Loc.T("Выбранный чат изменился", "Selected chat changed", "Вибраний чат змінився");
+                }
                 return target;
             }
             catch { return target; }
@@ -389,10 +528,12 @@ namespace CodexTray
 
         internal static bool Verify(DraftTarget target, DraftState expectedState)
         {
-            if (target == null || expectedState == DraftState.Unknown || target.State != expectedState || !InputUnchanged(target)) return false;
+            if (target == null || expectedState == DraftState.Unknown || target.State != expectedState) return false;
             bool route, stored;
             AutomationElement button;
-            return ReadState(target, out route, out stored, false) && route && Composer(target, stored, out button) == expectedState && InputUnchanged(target);
+            return ReadState(target, out route, out stored, false) && route && Composer(target, stored, out button) == expectedState &&
+                ReadState(target, out route, out stored, false) && route &&
+                (expectedState != DraftState.Empty || !stored) && HasSingleAppWindow(target.Window);
         }
 
         internal static QueueSubmission TryInvoke(DraftTarget target, Func<Action, bool> authorize, Action<string> log)
@@ -405,11 +546,11 @@ namespace CodexTray
                 {
                     bool route, stored;
                     AutomationElement button;
-                    if (!InputUnchanged(target) || !ReadState(target, out route, out stored, false) || !route ||
+                    if (!ReadState(target, out route, out stored, false) || !route ||
                         Composer(target, stored, out button) != DraftState.Occupied) return;
                     object pattern;
                     if (!button.TryGetCurrentPattern(InvokePattern.Pattern, out pattern) || !button.Current.IsEnabled ||
-                        !ReadState(target, out route, out stored, false) || !route || !InputUnchanged(target) || !HasSingleAppWindow(target.Window)) return;
+                        !ReadState(target, out route, out stored, false) || !route || !HasSingleAppWindow(target.Window)) return;
                     attempted = true;
                     ((InvokePattern)pattern).Invoke();
                     returned = true;
@@ -443,16 +584,23 @@ namespace CodexTray
                         string line;
                         while ((line = reader.ReadLine()) != null)
                         {
-                            if (line.Length > serializer.MaxJsonLength || line.IndexOf("user_message", StringComparison.Ordinal) < 0) continue;
+                            if (line.Length > serializer.MaxJsonLength || (line.IndexOf("user_message", StringComparison.Ordinal) < 0 &&
+                                (line.IndexOf("response_item",StringComparison.Ordinal) < 0 || line.IndexOf("\"user\"",StringComparison.Ordinal) < 0))) continue;
                             Dictionary<string, object> record;
                             try { record = serializer.DeserializeObject(line) as Dictionary<string, object>; } catch { continue; }
                             object type, payloadValue, payloadType;
-                            if (record == null || !record.TryGetValue("type", out type) || !Equals(type, "event_msg") ||
+                            if (record == null || !record.TryGetValue("type", out type) ||
                                 !record.TryGetValue("payload", out payloadValue)) continue;
                             var payload = payloadValue as Dictionary<string, object>;
                             // A new native user-message event is evidence even for an attachment-only prompt.
                             // Do not inspect, compare, save or copy the existing composer body.
-                            if (payload != null && payload.TryGetValue("type", out payloadType) && Equals(payloadType, "user_message")) return true;
+                            if (payload == null || !payload.TryGetValue("type",out payloadType)) continue;
+                            if (Equals(type,"event_msg") && Equals(payloadType,"user_message")) return true;
+                            object role;
+                            // New Codex Work logs persist the user message as a response_item,
+                            // rather than event_msg/user_message. Do not copy its contents.
+                            if (Equals(type,"response_item") && Equals(payloadType,"message") &&
+                                payload.TryGetValue("role",out role) && Equals(role,"user")) return true;
                         }
                     }
                 }

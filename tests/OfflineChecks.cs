@@ -207,6 +207,13 @@ namespace CodexTray
         }
         static void DraftRouteIdentity()
         {
+            Check(DraftTransport.HasClassToken("ProseMirror ProseMirror-focused","ProseMirror"),"Focused composer keeps exact class token identity");
+            Check(!DraftTransport.HasClassToken("NotProseMirror ProseMirror-focused","ProseMirror"),"Class suffix or substring cannot identify composer");
+            Check(DraftTransport.IsCurrentPage("current=page;expanded=false"),"Native UIA confirms the active sidebar row");
+            Check(!DraftTransport.IsCurrentPage("current=false;label=current=page"),"Non-current rows and incidental labels cannot confirm target");
+            Check(DraftTransport.IsThreadPaneClass("thread-scroll-container flex"),"Codex Work composer container is recognized");
+            Check(DraftTransport.IsThreadPaneClass("thread-pane enabled-abc"),"Docked Codex composer container is recognized");
+            Check(!DraftTransport.IsThreadPaneClass("not-thread-pane thread-scroll-container-placeholder"),"Similar container names cannot identify thread pane");
             string alias="client-new-thread:"+C;
             Func<string,string> route=delegate(string path){return new JavaScriptSerializer().Serialize(new Dictionary<string,object>{{"route",path}});};
             Check(DraftTransport.RouteMatches(route("/local/"+A),A,null),"Draft composer route exact requested local chat");
@@ -261,6 +268,14 @@ namespace CodexTray
             Check(!CodexTrayApp.HasReceipt(ti,new SentRecord{PendingText="configured fallback",PendingOffset=offset}),
                   "Existing composer event cannot falsely confirm configured fallback draft");
             Check(!DraftTransport.HasNewDraftReceipt(ti,new FileInfo(path).Length+1),"Out-of-bounds offset not a native receipt");
+            long modernOffset=new FileInfo(path).Length;
+            var modern=new SentRecord{PendingExistingDraft=true,PendingOffset=modernOffset};
+            File.AppendAllText(path,"{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"synthetic\"}]}}\n",Utf8);
+            Check(!CodexTrayApp.HasReceipt(ti,modern),"Assistant response item never confirms native user draft");
+            File.AppendAllText(path,"{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"configured fallback\"}]}}\n",Utf8);
+            Check(CodexTrayApp.HasReceipt(ti,modern),"Modern Codex response_item user message confirms native composer");
+            Check(CodexMonitor.HasNewUserMessage(ti,modernOffset,"configured fallback"),"Modern user message confirms exact configured text");
+            Check(!CodexMonitor.HasNewUserMessage(ti,modernOffset,"wrong"),"Modern message prevents unrelated fallback confirmation");
         }
         static void BudgetStopResume(string dir,long now)
         {

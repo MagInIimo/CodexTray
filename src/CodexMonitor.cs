@@ -898,6 +898,8 @@ namespace CodexTray
         private static readonly byte[] K_COMPLETE = Encoding.ASCII.GetBytes("\"task_complete\"");
         private static readonly byte[] K_ABORTED = Encoding.ASCII.GetBytes("\"turn_aborted\"");
         private static readonly byte[] K_USERMSG = Encoding.ASCII.GetBytes("\"user_message\"");
+        private static readonly byte[] K_USERROLE = Encoding.ASCII.GetBytes("\"user\"");
+        private static readonly byte[] K_RESPONSEITEM = Encoding.ASCII.GetBytes("\"response_item\"");
         private static readonly byte[] K_TOKENS = Encoding.ASCII.GetBytes("\"token_count\"");
         private static readonly byte[] K_RATELIM = Encoding.ASCII.GetBytes("\"rate_limits\"");
 
@@ -958,6 +960,7 @@ namespace CodexTray
                                              ContainsBytes(buf, segStart, segLen, K_COMPLETE) ||
                                              ContainsBytes(buf, segStart, segLen, K_ABORTED) ||
                                              ContainsBytes(buf, segStart, segLen, K_USERMSG) ||
+                                             (ContainsBytes(buf, segStart, segLen, K_USERROLE) && ContainsBytes(buf, segStart, segLen, K_RESPONSEITEM)) ||
                                              ContainsBytes(buf, segStart, segLen, K_TOKENS) ||
                                              ContainsBytes(buf, segStart, segLen, K_RATELIM)))
                                         {
@@ -974,6 +977,7 @@ namespace CodexTray
                                              ContainsBytes(lb, 0, lLen, K_COMPLETE) ||
                                              ContainsBytes(lb, 0, lLen, K_ABORTED) ||
                                              ContainsBytes(lb, 0, lLen, K_USERMSG) ||
+                                             (ContainsBytes(lb, 0, lLen, K_USERROLE) && ContainsBytes(lb, 0, lLen, K_RESPONSEITEM)) ||
                                              ContainsBytes(lb, 0, lLen, K_TOKENS) ||
                                              ContainsBytes(lb, 0, lLen, K_RATELIM)))
                                         {
@@ -1112,6 +1116,9 @@ namespace CodexTray
 
                 if (type == "event_msg" && Convert.ToString(Val(pl,"type")) == "token_count")
                     RecordTokenUsage(entry, pl, ts, line);
+
+                if (type == "response_item" && Equals(Val(pl,"type"),"message") && Equals(Val(pl,"role"),"user"))
+                    entry.LastUserMsgTs = ts;
 
                 if (pl.ContainsKey("rate_limits") && pl["rate_limits"] is Dictionary<string, object>)
                 {
@@ -1725,12 +1732,21 @@ namespace CodexTray
                         string line;
                         while ((line = reader.ReadLine()) != null)
                         {
-                            if (line.Length > ser.MaxJsonLength || line.IndexOf("user_message",StringComparison.Ordinal) < 0) continue;
+                            if (line.Length > ser.MaxJsonLength || (line.IndexOf("user_message",StringComparison.Ordinal) < 0 &&
+                                (line.IndexOf("response_item",StringComparison.Ordinal) < 0 || line.IndexOf("\"user\"",StringComparison.Ordinal) < 0))) continue;
                             Dictionary<string,object> record;
                             try { record = ser.DeserializeObject(line) as Dictionary<string,object>; } catch { continue; }
                             var payload = Val(record,"payload") as Dictionary<string,object>;
-                            if (Val(record,"type") as string != "event_msg" || Val(payload,"type") as string != "user_message") continue;
-                            string body = Val(payload,"message") as string;
+                            string body = null;
+                            if (Equals(Val(record,"type"),"event_msg") && Equals(Val(payload,"type"),"user_message"))
+                                body = Val(payload,"message") as string;
+                            else if (Equals(Val(record,"type"),"response_item") && Equals(Val(payload,"type"),"message") && Equals(Val(payload,"role"),"user"))
+                            {
+                                var contents = Val(payload,"content") as object[];
+                                if (contents == null || contents.Length != 1) continue;
+                                var item = contents[0] as Dictionary<string,object>;
+                                if (Equals(Val(item,"type"),"input_text")) body = Val(item,"text") as string;
+                            }
                             if (body != null && body.Replace("\r\n","\n") == expected) return true;
                         }
                     }
