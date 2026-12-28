@@ -52,9 +52,63 @@ class NativeReview {
   Check(heights.Count>=3&&maxError<=1&&maxX<=1&&final.Bottom-final.Top<baseline.Bottom-baseline.Top&&!popup.IsRecipientHeightTransitionActive,"rapid reselect/shrink preserves native anchor and clears animation");
   source.RemoveHook(observer);popup.Close();
  }
+ static void RunTabs(bool anchorTop) {
+  Loc.SetLanguage("en");
+  var cfg=new AppConfig{MemoryOnly=true};cfg.AutoEnabled=true;
+  var snap=new CodexSnapshot();
+  for(int i=1;i<=5;i++)snap.Threads.Add(new ThreadInfo{Id="fixture-tab-"+i,Title="Selected fixture "+i,State=ThreadStateKind.Completed});
+  cfg.SelectedThreadIds=new List<string>{"fixture-tab-1","fixture-tab-2"};
+  var popup=new PopupWindow(cfg,false){Title="Offline CodexTray tab resize "+Guid.NewGuid().ToString("N"),ShowActivated=false,Topmost=false,Opacity=0,Left=-4000,Top=-3000,IsHitTestVisible=false};
+  typeof(PopupWindow).GetField("_petReadPending",BindingFlags.NonPublic|BindingFlags.Instance).SetValue(popup,true);
+  var scroll=Field<ScrollViewer>(popup,"_tabScroll");scroll.MaxHeight=1200;
+  popup.UpdateSnapshot(snap);popup.SetPopupAnchor(anchorTop,int.MinValue,int.MaxValue);
+  popup.Show();popup.UpdateLayout();Pump(100);
+  try {
+   IntPtr hwnd=new WindowInteropHelper(popup).Handle;Interop.RECT baseline;
+   Interop.GetWindowRect(hwnd,out baseline);
+   int originalH=baseline.Bottom-baseline.Top,edge=anchorTop?baseline.Top:baseline.Bottom,x=baseline.Left;
+   var samples=new List<Interop.RECT>();
+   HwndSource source=HwndSource.FromHwnd(hwnd);
+   HwndSourceHook observer=delegate(IntPtr n,int msg,IntPtr wp,IntPtr lp,ref bool handled) {
+    if(msg==0x0047){Interop.RECT rr;if(Interop.GetWindowRect(hwnd,out rr))samples.Add(rr);}return IntPtr.Zero;};
+   source.AddHook(observer);
+   var polling=new DispatcherTimer(DispatcherPriority.Render){Interval=TimeSpan.FromMilliseconds(15)};
+   polling.Tick+=delegate{Interop.RECT rr;if(Interop.GetWindowRect(hwnd,out rr))samples.Add(rr);};
+   Action<string> assertFrames=delegate(string label) {
+    int maxError=0,maxX=0;var heights=new HashSet<int>();
+    foreach(Interop.RECT r in samples){maxError=Math.Max(maxError,Math.Abs((anchorTop?r.Top:r.Bottom)-edge));maxX=Math.Max(maxX,Math.Abs(r.Left-x));heights.Add(r.Bottom-r.Top);}
+    Console.WriteLine(label+" ("+(anchorTop?"TOP":"BOTTOM")+") heights="+heights.Count+" edge drift="+maxError+" x drift="+maxX);
+    Check(heights.Count>=3&&maxError<=1&&maxX<=1,label+" native animation anchors every intermediate HWND transaction");
+   };
+   Console.WriteLine("TAB BASE height="+originalH+" scroll="+scroll.ActualHeight+" desired="+scroll.DesiredSize.Height+" width="+scroll.ActualWidth);
+   polling.Start();popup.SelectAutomationTab(true);
+   Console.WriteLine("TAB START active="+popup.IsRecipientHeightTransitionActive+" tabActive="+Field<bool>(popup,"_tabHeightTransitionActive")+" scroll constraint="+scroll.Height+" desired="+scroll.DesiredSize.Height+" bar="+scroll.VerticalScrollBarVisibility);
+   Check(popup.IsRecipientHeightTransitionActive&&scroll.VerticalScrollBarVisibility==ScrollBarVisibility.Hidden,"Tab expansion begins anchored and hides temporary scrollbar");
+   // A concurrent recipient-list change must not release the tab anchor or snap the panel.
+   Pump(45);cfg.SelectedThreadIds.Add("fixture-tab-3");popup.UpdateSnapshot(snap);
+   Pump(380);polling.Stop();
+   Interop.RECT final;Interop.GetWindowRect(hwnd,out final);int expandedH=final.Bottom-final.Top;
+   Check(expandedH>originalH+20&&!popup.IsRecipientHeightTransitionActive&&scroll.VerticalScrollBarVisibility==ScrollBarVisibility.Auto&&double.IsNaN(scroll.Height),"Overview to automation grows and restores natural auto-scrolling");
+   assertFrames("Limits to Auto");
+   samples.Clear();polling.Start();popup.SelectAutomationTab(false);
+   Check(popup.IsRecipientHeightTransitionActive&&scroll.VerticalScrollBarVisibility==ScrollBarVisibility.Hidden,"Tab collapse begins anchored without flashing scrollbar");
+   Pump(360);polling.Stop();Interop.GetWindowRect(hwnd,out final);
+   Check(Math.Abs(final.Bottom-final.Top-originalH)<=1&&!popup.IsRecipientHeightTransitionActive&&double.IsNaN(scroll.Height)&&scroll.VerticalScrollBarVisibility==ScrollBarVisibility.Auto,"Automation to overview restores original natural height exactly");
+   assertFrames("Auto to Limits");
+   samples.Clear();polling.Start();
+   popup.SelectAutomationTab(true);Pump(50);popup.SelectAutomationTab(false);Pump(45);popup.SelectAutomationTab(true);Pump(50);popup.SelectAutomationTab(false);
+   Pump(360);polling.Stop();Interop.GetWindowRect(hwnd,out final);
+   Check(Math.Abs(final.Bottom-final.Top-originalH)<=1&&!popup.IsRecipientHeightTransitionActive&&double.IsNaN(scroll.Height)&&scroll.VerticalScrollBarVisibility==ScrollBarVisibility.Auto,
+         "Rapid reversing toggles discard stale clocks and settle at original geometry");
+   assertFrames("Rapid reverse");
+   source.RemoveHook(observer);
+   scroll.MaxHeight=220;popup.UpdateLayout();popup.SelectAutomationTab(true);Pump(360);
+   Check(scroll.VerticalScrollBarVisibility==ScrollBarVisibility.Auto&&scroll.ScrollableHeight>0,"Small work-area viewport still supports genuine overflow scrolling");
+  } finally { popup.Close(); }
+ }
  [STAThread] static void Main(){
   try{Interop.SetProcessDpiAwarenessContext(Interop.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);}catch{}
-  Run(false);Run(true);
+  Run(false);Run(true);RunTabs(false);RunTabs(true);
  }
 }
 }

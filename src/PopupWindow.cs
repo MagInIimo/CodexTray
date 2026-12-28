@@ -31,6 +31,8 @@ namespace CodexTray
         private Button _limitsNav, _automationNav;
         private Border _limitsPage, _automationPage;
         private ScrollViewer _tabScroll;
+        private int _tabResizeGeneration;
+        private bool _tabHeightTransitionActive;
         private TextBlock _overviewStatus;
 
         private Border _rootBorder;
@@ -439,7 +441,19 @@ namespace CodexTray
         public void SelectAutomationTab(bool automation)
         {
             if (_automationTab==automation) return;
-            if(_recipientNativeAnchorActive)FinishRecipientResize(true);
+            // Capture the last actually arranged height, not the previous animation's
+            // destination. Keep the same native edge when switching/reversing mid-flight.
+            double previousHeight=_tabScroll==null?0:_tabScroll.ActualHeight;
+            bool animate=_tabScroll!=null&&IsVisible&&!IsPromptEditorOpen&&previousHeight>=1&&
+                _tabScroll.ActualWidth>=20&&StartNativeRecipientAnchor();
+            ResetRecipientAnimation();
+            ResetTabAnimation();
+            if(animate)
+            {
+                _tabHeightTransitionActive=true;
+                _tabScroll.Height=Math.Min(previousHeight,_tabScroll.MaxHeight);
+                _tabScroll.VerticalScrollBarVisibility=ScrollBarVisibility.Hidden;
+            }
             SaveMessageDraft();
             _automationTab=automation;
             ApplyNavigation();
@@ -456,6 +470,8 @@ namespace CodexTray
                     ancestor=VisualTreeHelper.GetParent(ancestor);
                 }
             }
+            if(animate)ReflowTabHeight(previousHeight);
+            else FinishRecipientResize(true);
             if (LayoutChanged!=null) LayoutChanged();
         }
 
@@ -1796,14 +1812,26 @@ namespace CodexTray
             _recipientScroll.BeginAnimation(HeightProperty,null);
         }
 
+        private void ResetTabAnimation()
+        {
+            _tabResizeGeneration++;
+            _tabHeightTransitionActive=false;
+            if(_tabScroll==null)return;
+            _tabScroll.Height=double.NaN;
+            _tabScroll.BeginAnimation(HeightProperty,null);
+            _tabScroll.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
+        }
+
         private void FinishRecipientResize(bool immediately=false)
         {
             ResetRecipientAnimation();
+            ResetTabAnimation();
             if(!_recipientNativeAnchorActive)return;
             int version=_recipientResizeGeneration;
+            int tabVersion=_tabResizeGeneration;
             Action release=delegate
             {
-                if(version!=_recipientResizeGeneration||!_recipientNativeAnchorActive)return;
+                if(version!=_recipientResizeGeneration||tabVersion!=_tabResizeGeneration||!_recipientNativeAnchorActive)return;
                 // Process the last automatic measure while the native anchor is still set.
                 if(IsVisible)UpdateLayout();
                 _recipientNativeAnchorActive=false;
@@ -1813,6 +1841,40 @@ namespace CodexTray
             else Dispatcher.BeginInvoke(DispatcherPriority.Loaded,release);
         }
 
+        private void ReflowTabHeight(double previousHeight)
+        {
+            ScrollViewer scroll=_tabScroll;
+            if(scroll==null)return;
+            double width=scroll.ActualWidth;
+            bool animate=IsVisible&&!IsPromptEditorOpen&&width>=20&&previousHeight>=1&&StartNativeRecipientAnchor();
+            ResetTabAnimation();
+            if(!animate){FinishRecipientResize(true);return;}
+
+            // Measure the actual destination page (the ScrollViewer itself can still
+            // report the outgoing page's cached desired height until the next arrange).
+            // The viewport can use its full width when the page fits, otherwise it
+            // will be capped and its automatic scrollbar restored after the animation.
+            Border page=_automationTab?_automationPage:_limitsPage;
+            page.InvalidateMeasure();
+            page.Measure(new Size(width,double.PositiveInfinity));
+            double desired=Math.Max(0,Math.Min(scroll.MaxHeight,page.DesiredSize.Height));
+            double from=Math.Min(scroll.MaxHeight,previousHeight);
+            if(Math.Abs(desired-from)<1){FinishRecipientResize();return;}
+            _tabHeightTransitionActive=true;
+            int version=_tabResizeGeneration;
+            // Prevent the transient overflow of the taller panel from flashing a
+            // scrollbar while the viewport is still opening. Auto is restored after
+            // the final measure; genuinely overflowing content remains scrollable.
+            scroll.VerticalScrollBarVisibility=ScrollBarVisibility.Hidden;
+            scroll.Height=from;
+            DoubleAnimation animation=MakeRecipientHeightAnimation(from,desired);
+            animation.Completed+=delegate
+            {
+                if(_tabResizeGeneration==version&&ReferenceEquals(_tabScroll,scroll))FinishRecipientResize();
+            };
+            scroll.BeginAnimation(HeightProperty,animation,HandoffBehavior.SnapshotAndReplace);
+        }
+
         // The size-to-content animation remains local to the recipient list. The
         // HWND hook anchors each real resize atomically; the app's usual positioning
         // is suspended until the final frame, rather than issuing a second move.
@@ -1820,9 +1882,24 @@ namespace CodexTray
         {
             ScrollViewer scroll=_recipientScroll;
             if(scroll==null)return;
+            // A polling update can change recipient rows while a tab is growing.
+            // Do not start a second clock or release the shared native anchor.
+            if(_tabHeightTransitionActive)
+            {
+                ResetRecipientAnimation();
+                if(_automationTab&&_tabScroll!=null)ReflowTabHeight(_tabScroll.ActualHeight);
+                return;
+            }
+            if(!_automationTab)
+            {
+                // Preserve/release an anchor if a polling refresh arrives exactly
+                // between the final tab frame and its queued Loaded-priority cleanup.
+                if(_recipientNativeAnchorActive)FinishRecipientResize();
+                else ResetRecipientAnimation();
+                return;
+            }
             double width=scroll.ActualWidth;
-            bool animate=IsVisible&&!IsPromptEditorOpen&&width>=20&&previousHeight>=1;
-            if(animate)StartNativeRecipientAnchor();
+            bool animate=IsVisible&&!IsPromptEditorOpen&&width>=20&&previousHeight>=1&&StartNativeRecipientAnchor();
             ResetRecipientAnimation();
             if(!animate){FinishRecipientResize(true);return;}
             // The ScrollViewer can return its old cached desired height until the

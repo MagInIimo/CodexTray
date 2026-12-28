@@ -5,9 +5,9 @@
 <h1 align="center">CodexTray</h1>
 <p align="center"><b>Следи за лимитами. Продолжай работу.</b></p>
 <p align="center">Лёгкий нативный помощник Codex Desktop для Windows.</p>
-<p align="center"><b>v2.0.1</b> · Windows 10 / 11 (x64) · 7 языков · MIT</p>
+<p align="center"><b>v2.0.2</b> · Windows 10 / 11 (x64) · 7 языков · MIT</p>
 <p align="center">
-  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.1/CodexTray.exe"><b>Скачать v2.0.1</b></a> · <a href="CHANGELOG.md">Что нового</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Сообщить об ошибке</a>
+  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.2/CodexTray.exe"><b>Скачать v2.0.2</b></a> · <a href="CHANGELOG.md">Что нового</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Сообщить об ошибке</a>
 </p>
 <p align="right"><sub>Разработчик: MagInIimo</sub></p>
 
@@ -19,7 +19,7 @@
 
 ## Что нового в 2.0
 
-**v2.0.1:** плавное изменение размера панели и собственная картинка вместо недоступного или отключённого питомца.
+**v2.0.2:** плавное переключение вкладок без рывков окна и мигания полосы прокрутки.
 
 ### Самое важное о лимитах
 
@@ -49,9 +49,9 @@
 
 | Система | Среда | Файл | Размер |
 |---|---|---|---|
-| Windows 10 / 11 (x64) | `.NET Framework 4.8` (встроена) | [CodexTray.exe v2.0.1](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.1/CodexTray.exe) | 438 KiB |
+| Windows 10 / 11 (x64) | `.NET Framework 4.8` (встроена) | [CodexTray.exe v2.0.2](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.2/CodexTray.exe) | 439 KiB |
 
-SHA-256: `1576AB57466EFFCA72AAD44299EFE2EDF37F8B8491BE1227274D5B9B2E26BCB2`
+SHA-256: `3599AED50CBF5CF14A63EA84A090C9A9E0D25690D992ACB3735E0CF5A81D2BB2`
 
 Запусти EXE для установки или обновления своей копии. Права администратора не нужны. Все опубликованные версии находятся на [странице релизов](https://github.com/MagInIimo/CodexTray/releases).
 

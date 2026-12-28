@@ -5,9 +5,9 @@
 <h1 align="center">CodexTray</h1>
 <p align="center"><b>Controla tus límites. Sigue avanzando.</b></p>
 <p align="center">Un asistente nativo y ligero de Codex Desktop para Windows.</p>
-<p align="center"><b>v2.0.1</b> · Windows 10 / 11 (x64) · 7 idiomas · MIT</p>
+<p align="center"><b>v2.0.2</b> · Windows 10 / 11 (x64) · 7 idiomas · MIT</p>
 <p align="center">
-  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.1/CodexTray.exe"><b>Descargar v2.0.1</b></a> · <a href="CHANGELOG.md">Novedades</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Notificar un error</a>
+  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.2/CodexTray.exe"><b>Descargar v2.0.2</b></a> · <a href="CHANGELOG.md">Novedades</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Notificar un error</a>
 </p>
 <p align="right"><sub>Desarrollado por MagInIimo</sub></p>
 
@@ -19,7 +19,7 @@
 
 ## Novedades de 2.0
 
-**v2.0.1:** redimensionamiento más fluido del panel nativo e imagen alternativa personalizada para la mascota.
+**v2.0.2:** transición suave entre pestañas, sin saltos ni parpadeos de la barra de desplazamiento.
 
 ### Tus límites de un vistazo
 
@@ -49,9 +49,9 @@
 
 | Sistema | Entorno | Archivo | Tamaño |
 |---|---|---|---|
-| Windows 10 / 11 (x64) | `.NET Framework 4.8` | [CodexTray.exe v2.0.1](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.1/CodexTray.exe) | 438 KiB |
+| Windows 10 / 11 (x64) | `.NET Framework 4.8` | [CodexTray.exe v2.0.2](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.2/CodexTray.exe) | 439 KiB |
 
-SHA-256: `1576AB57466EFFCA72AAD44299EFE2EDF37F8B8491BE1227274D5B9B2E26BCB2`
+SHA-256: `3599AED50CBF5CF14A63EA84A090C9A9E0D25690D992ACB3735E0CF5A81D2BB2`
 
 Ejecuta el EXE para instalar o actualizar tu copia sin permisos de administrador. Todas las versiones publicadas están en [Releases](https://github.com/MagInIimo/CodexTray/releases).
 

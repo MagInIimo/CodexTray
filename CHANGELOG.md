@@ -2,6 +2,11 @@
 
 All notable changes to **CodexTray** from `v1.0.0` onward. Downloads are available on the [releases page](https://github.com/MagInIimo/CodexTray/releases).
 
+## v2.0.2 — 2026-12-28
+
+- Smooth native height transition between the Overview and Auto-continue tabs in both directions. The anchored window edge stays fixed, and rapid tab changes retarget the animation without a jump.
+- Suppress transient scrollbar flicker during the animation; genuinely overflowing content remains scrollable.
+
 ## v2.0.1 — 2026-12-28
 
 - Smooth anchored native panel resizing as content changes, avoiding abrupt movement of the existing controls.
