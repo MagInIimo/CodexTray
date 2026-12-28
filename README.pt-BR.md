@@ -5,9 +5,9 @@
 <h1 align="center">CodexTray</h1>
 <p align="center"><b>Conheça seus limites. Continue trabalhando.</b></p>
 <p align="center">Um assistente nativo e leve do Codex Desktop para Windows.</p>
-<p align="center"><b>v2.0.6</b> · Windows 10 / 11 (x64) · 7 idiomas · MIT</p>
+<p align="center"><b>v2.0.7</b> · Windows 10 / 11 (x64) · 7 idiomas · MIT</p>
 <p align="center">
-  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.6/CodexTray.exe"><b>Baixar v2.0.6</b></a> · <a href="CHANGELOG.md">Novidades</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Relatar um erro</a>
+  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.7/CodexTray.exe"><b>Baixar v2.0.7</b></a> · <a href="CHANGELOG.md">Novidades</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Relatar um erro</a>
 </p>
 <p align="right"><sub>Desenvolvido por MagInIimo</sub></p>
 
@@ -19,7 +19,7 @@
 
 ## Novidades da versão 2.0
 
-**v2.0.6:** Espaçamento explícito entre rótulos traduzidos e percentuais alinhados à direita no widget de duas linhas; abreviação ucraniana corrigida. Todos os sete idiomas foram testados, inclusive com 0% e 100%. Passou por 662 verificações offline.
+**v2.0.7:** Continuação de cada turno concluído e verificado (desative «Só no limite» para o modo contínuo). Reconhecimento do editor vazio em ucraniano e outros idiomas; controles desconhecidos nunca são acionados. Rascunhos e anexos são preservados. Passou por 707 verificações offline e testes nativos da janela.
 
 <p align="center"><img src="docs/widget_stacked_uk.png" alt="Widget de duas linhas em ucraniano; dados de demonstração" width="250" /></p>
 <p align="center"><sub>Widget de duas linhas em ucraniano; dados de demonstração</sub></p>
@@ -55,9 +55,9 @@
 
 | Sistema | Ambiente | Arquivo | Tamanho |
 |---|---|---|---|
-| Windows 10 / 11 (x64) | `.NET Framework 4.8` | [CodexTray.exe v2.0.6](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.6/CodexTray.exe) | 451 KiB |
+| Windows 10 / 11 (x64) | `.NET Framework 4.8` | [CodexTray.exe v2.0.7](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.7/CodexTray.exe) | 456 KiB |
 
-SHA-256: `AEE1F8DF359150960524DE0324A9AB4324F2B409BE3B89E60CB3C75D822D5A9A`
+SHA-256: `C72F6D4E65FC275474DDFE04C9E17AD7DD72CEA22D855E481A3B169BC02967E6`
 
 Execute o EXE para instalar ou atualizar sua cópia sem exigir administrador. Todas as versões publicadas estão em [Releases](https://github.com/MagInIimo/CodexTray/releases).
 

@@ -181,7 +181,7 @@ namespace CodexTray
             SelectedThreadIds = new List<string>();
             BufferSec = 60;
             AutoEnabled = true;
-            OnlyOnLimit = true;
+            OnlyOnLimit = false;
             SendMethod = "ui";
             CodexHomePath = "";
             OffsetFromRight = 360;
@@ -323,6 +323,7 @@ namespace CodexTray
                     cfg.AutoEnabled = Convert.ToBoolean(dict["AutoEnabled"]);
                 if (dict.ContainsKey("OnlyOnLimit") && dict["OnlyOnLimit"] != null)
                     cfg.OnlyOnLimit = Convert.ToBoolean(dict["OnlyOnLimit"]);
+                else cfg.OnlyOnLimit = true; // preserve historical semantics for existing configs without this field
                 if (HasStr(dict, "SendMethod"))
                 {
                     string m = Convert.ToString(dict["SendMethod"]).ToLowerInvariant();

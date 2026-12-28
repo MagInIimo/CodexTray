@@ -709,6 +709,7 @@ namespace CodexTray
                 ti.InProgress || ti.State == ThreadStateKind.Working) return false;
             if (cfg.OnlyOnLimit && !ti.HitLimit && ti.State != ThreadStateKind.Limit5h && GetMatchingBudgetStop(cfg,ti) == null) return false;
             if (ti.State == ThreadStateKind.OldLimit) return false;
+            if (ti.State == ThreadStateKind.Aborted && GetMatchingBudgetStop(cfg,ti) == null) return false;
             return true;
         }
 
@@ -727,7 +728,30 @@ namespace CodexTray
                 stopped.StartedTs == ti.LastStartedTs && stopped.UserTs == ti.LastUserMsgTs ? stopped : null;
         }
 
-        // A reset is an event, never a timer firing once for each completed turn.
+        internal static bool IsContinuousRecipient(AppConfig cfg, ThreadInfo ti)
+        {
+            if (cfg == null || ti == null || cfg.OnlyOnLimit || ti.HitLimit ||
+                GetMatchingBudgetStop(cfg,ti) != null || ti.InProgress) return false;
+            if (ti.State == ThreadStateKind.Idle)
+                return string.IsNullOrEmpty(ti.LastStartedTs) && string.IsNullOrEmpty(ti.LastCompleteTs) &&
+                    string.IsNullOrEmpty(ti.LastAbortedTs) && string.IsNullOrEmpty(ti.LastUserMsgTs);
+            if (ti.State != ThreadStateKind.Completed || !string.IsNullOrEmpty(ti.ErrorMessage)) return false;
+            DateTimeOffset ended, other;
+            if (!DateTimeOffset.TryParse(ti.LastCompleteTs,out ended)) return false;
+            if (!string.IsNullOrEmpty(ti.LastUserMsgTs) && (!DateTimeOffset.TryParse(ti.LastUserMsgTs,out other) || other > ended)) return false;
+            if (!string.IsNullOrEmpty(ti.LastStartedTs) && (!DateTimeOffset.TryParse(ti.LastStartedTs,out other) || other > ended)) return false;
+            if (!string.IsNullOrEmpty(ti.LastAbortedTs) && (!DateTimeOffset.TryParse(ti.LastAbortedTs,out other) || other >= ended)) return false;
+            return true;
+        }
+
+        internal static bool SameAutoTurnSnapshot(ThreadInfo a, ThreadInfo b)
+        {
+            return a != null && b != null && !b.InProgress && a.Id == b.Id &&
+                a.LastStartedTs == b.LastStartedTs && a.LastCompleteTs == b.LastCompleteTs &&
+                a.LastAbortedTs == b.LastAbortedTs && a.LastUserMsgTs == b.LastUserMsgTs;
+        }
+
+        // Reset-only mode deduplicates windows; continuous mode deduplicates completed turns.
         internal static long? DueWindow(AppConfig cfg, ThreadInfo ti, CodexSnapshot snap, long now, long? observedResetEpoch, long? observedResetAtEpoch = null)
         {
             if (!IsAutoRecipient(cfg, ti, snap) || !CodexMonitor.CanDispatch(snap, cfg.AllowCredits, now)) return null;
@@ -741,6 +765,16 @@ namespace CodexTray
                 if (now < readyAt + cfg.BufferSec || now - readyAt > 6 * 3600) return null;
                 return stopped.ResetEpoch;
             }
+            if (IsContinuousRecipient(cfg,ti))
+            {
+                if (ti.State == ThreadStateKind.Idle) return 1L; // single verified empty-history opportunity
+                DateTimeOffset completed;
+                if (!DateTimeOffset.TryParse(ti.LastCompleteTs,out completed)) return null;
+                long epoch = completed.ToUnixTimeSeconds();
+                return epoch > 0 && epoch <= now ? (long?)epoch : null;
+            }
+            // Do not infer completion of an unknown idle or explicitly aborted turn.
+            if (!ti.HitLimit && ti.State != ThreadStateKind.Limit5h) return null;
             bool paid = cfg.AllowCredits && ti.HitLimit && CodexMonitor.CanUseCreditsNow(snap, now);
             if (paid)
             {
@@ -769,12 +803,22 @@ namespace CodexTray
             return eff;
         }
 
-        internal static bool AlreadyAttempted(SentRecord record, long window, ThreadInfo thread = null)
+        internal static bool AlreadyAttempted(SentRecord record, long window, ThreadInfo thread = null, bool continuous = false)
         {
-            return record != null && (record.HasPending ||
+            if (record == null) return false;
+            if (record.HasPending) return true;
+            if (continuous && thread != null)
+                return string.Equals(record.CompleteTs ?? "",thread.LastCompleteTs ?? "",StringComparison.Ordinal);
+            return (
                 (record.ResetEpoch > 0 && Math.Abs((double)record.ResetEpoch - window) <= 600) ||
                 (thread != null && thread.HitLimit && !string.IsNullOrWhiteSpace(thread.LastCompleteTs) &&
                  string.Equals(record.CompleteTs, thread.LastCompleteTs, StringComparison.Ordinal)));
+        }
+
+        internal static long ReservationResetEpoch(AppConfig cfg, ThreadInfo ti, long? window, SentRecord old)
+        {
+            // A completed-turn timestamp is not an account reset identity.
+            return IsContinuousRecipient(cfg,ti) ? 0L : window ?? (old != null ? old.ResetEpoch : 0L);
         }
 
         internal static bool MaySubmitReserved(AppConfig cfg, string id, bool automatic, CodexSnapshot snap, long now,
@@ -834,7 +878,7 @@ namespace CodexTray
                 long? window = DueWindow(_config, ti, snap, now, _observedResetEpoch, _observedResetAtEpoch);
                 long retryAfter;
                 if (_transportRetryAfter.TryGetValue(ti.Id, out retryAfter) && now < retryAfter) continue;
-                if (window.HasValue && !AlreadyAttempted(Previous(ti.Id), window.Value, ti)) ready.Add(ti);
+                if (window.HasValue && !AlreadyAttempted(Previous(ti.Id), window.Value, ti, IsContinuousRecipient(_config,ti))) ready.Add(ti);
             }
             if (ready.Count > 0) TriggerBatchSend(ready, true);
         }
@@ -1030,7 +1074,7 @@ namespace CodexTray
                 long? window = DueWindow(_config, candidate, fresh, now, _observedResetEpoch, _observedResetAtEpoch);
                 SentRecord old = Previous(candidate.Id);
                 if (HasReceipt(candidate, old)) { ConfirmReceipt(candidate, old); return; }
-                if (automatic && (!window.HasValue || AlreadyAttempted(old, window.Value, candidate))) return;
+                if (automatic && (!window.HasValue || AlreadyAttempted(old, window.Value, candidate, IsContinuousRecipient(_config,candidate)))) return;
                 if (old != null && old.HasPending)
                 {
                     if (automatic || MessageBox.Show(_popup,
@@ -1069,7 +1113,7 @@ namespace CodexTray
             if (!CodexMonitor.RefreshSpendPermission(fresh, candidate)) { SetLog(CreditPauseText()); return; }
             ThreadInfo before = _monitor.RefreshSingleThread(candidate);
             if (before == null || before.InProgress || _shuttingDown) return;
-            if (automatic && candidate.HitLimit && !string.Equals(candidate.LastCompleteTs, before.LastCompleteTs, StringComparison.Ordinal)) return;
+            if (automatic && !SameAutoTurnSnapshot(candidate,before)) return;
             long offset = GetReceiptOffset(candidate);
             if (offset < 0) { SetLog(Loc.T("Нет журнала для проверки доставки: ", "Cannot verify receipt; no log: ",
                                             "Немає журналу для перевірки доставки: ") + Short(candidate.Title)); return; }
@@ -1088,7 +1132,7 @@ namespace CodexTray
                 }
                 long? window = DueWindow(_config, candidate, fresh, now, _observedResetEpoch, _observedResetAtEpoch);
                 SentRecord old = Previous(candidate.Id);
-                if (automatic && (!window.HasValue || AlreadyAttempted(old, window.Value, candidate))) return;
+                if (automatic && (!window.HasValue || AlreadyAttempted(old, window.Value, candidate, IsContinuousRecipient(_config,candidate)))) return;
                 if (old != null && old.HasPending)
                 {
                     if (HasReceipt(candidate, old))
@@ -1121,7 +1165,7 @@ namespace CodexTray
                     return;
                 }
                 method = _config.SendMethod ?? "ui";
-                SentRecord rec = new SentRecord { ResetEpoch = window ?? (old != null ? old.ResetEpoch : 0L),
+                SentRecord rec = new SentRecord { ResetEpoch = ReservationResetEpoch(_config,candidate,window,old),
                     CompleteTs = before.LastCompleteTs, PendingText = msg, PendingExistingDraft = existing, PendingOffset = offset, PendingPerChat = _config.UsePerChatMessages };
                 if (_config.SentHistory == null) _config.SentHistory = new Dictionary<string, SentRecord>();
                 _config.SentHistory[candidate.Id] = rec;
@@ -1142,9 +1186,10 @@ namespace CodexTray
             // edit can revoke permission or change the draft in between these two operations.
             Func<ProcessStartInfo, Process> startAuthorized = delegate(ProcessStartInfo psi)
             {
-                if (_shuttingDown) return null;
+                if (_shuttingDown || !CodexMonitor.RefreshSpendPermission(fresh,candidate)) return null;
                 ThreadInfo latest = _monitor.RefreshSingleThread(candidate);
-                if (latest == null || latest.InProgress || latest.LastUserMsgTs != before.LastUserMsgTs) return null;
+                if (latest == null || latest.InProgress || latest.LastUserMsgTs != before.LastUserMsgTs ||
+                    (automatic && !SameAutoTurnSnapshot(before,latest))) return null;
                 Process started = null;
                 _widget.Dispatcher.Invoke(new Action(delegate
                 {
@@ -1160,7 +1205,8 @@ namespace CodexTray
                         if (!_config.TrySave()) { reservation.PendingOffset = original; return; }
                         offset = latestOffset;
                     }
-                    if (_shuttingDown || _folderPickerOpen || _popup.IsPromptEditorOpen || !MaySubmitReserved(_config, candidate.Id, automatic, fresh, CodexMonitor.NowEpoch(), reservation)) return;
+                    if (_shuttingDown || _folderPickerOpen || _popup.IsPromptEditorOpen || !MaySubmitReserved(_config, candidate.Id, automatic, fresh, CodexMonitor.NowEpoch(), reservation) ||
+                        (automatic && !IsAutoRecipient(_config,candidate,fresh))) return;
                     if (!DraftTransport.Verify(draft, DraftState.Empty)) return;
                     started = Process.Start(psi);
                     if (started == null) throw new InvalidOperationException("Queue launch returned no process.");
@@ -1171,7 +1217,8 @@ namespace CodexTray
             {
                 if (_shuttingDown || !CodexMonitor.RefreshSpendPermission(fresh, candidate)) return false;
                 ThreadInfo latest = _monitor.RefreshSingleThread(candidate);
-                if (latest == null || latest.InProgress || latest.LastUserMsgTs != before.LastUserMsgTs) return false;
+                if (latest == null || latest.InProgress || latest.LastUserMsgTs != before.LastUserMsgTs ||
+                    (automatic && !SameAutoTurnSnapshot(before,latest))) return false;
                 bool authorized = false;
                 _widget.Dispatcher.Invoke(new Action(delegate
                 {
@@ -1185,7 +1232,8 @@ namespace CodexTray
                         if (!_config.TrySave()) { reservation.PendingOffset = original; return; }
                         offset = latestOffset;
                     }
-                    if (!MaySubmitReserved(_config, candidate.Id, automatic, fresh, CodexMonitor.NowEpoch(), reservation)) return;
+                    if (!MaySubmitReserved(_config, candidate.Id, automatic, fresh, CodexMonitor.NowEpoch(), reservation) ||
+                        (automatic && !IsAutoRecipient(_config,candidate,fresh))) return;
                     authorized = true;
                     invoke();
                 }));

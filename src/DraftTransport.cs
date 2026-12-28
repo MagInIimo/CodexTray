@@ -12,7 +12,7 @@ using System.Windows.Automation.Text;
 namespace CodexTray
 {
     internal enum DraftState { Unknown, Empty, Occupied }
-    internal enum ComposerAction { Unknown, Send, VoicePlaceholder }
+    internal enum ComposerAction { Unknown, Send, VoicePlaceholder, Busy }
 
     internal sealed class DraftTarget : IDisposable
     {
@@ -166,11 +166,19 @@ namespace CodexTray
 
         // A voice action is a *placeholder* for an empty composer, not a Send
         // action. Match only exact known labels and never invoke its control.
-        private static readonly string[] VoiceNames = { "Начать голосовой чат", "Start voice chat", "Start a voice chat" };
-        private static readonly string[] EmptyLabels = { "Работайте с Codex", "Work with Codex" };
+        private static readonly string[] VoiceNames = { "Начать голосовой чат", "Start voice chat", "Start a voice chat",
+            "Почати голосовий чат", "Розпочати голосовий чат", "Почати голосову розмову", "Розпочати голосову розмову",
+            "Iniciar chat de voz", "Iniciar conversa por voz", "Sprachchat starten", "Démarrer un chat vocal" };
+        private static readonly string[] EmptyLabels = { "Работайте с Codex", "Work with Codex",
+            "Працюйте разом із Codex", "Працюйте разом з Codex", "Працюйте з Codex",
+            "Trabaja con Codex", "Trabalhe com o Codex", "Mit Codex arbeiten", "Travailler avec Codex" };
+
+        private static readonly string[] BusyNames = { "Stop", "Stop generating", "Stop response", "Остановить", "Остановить генерацию", "Зупинити", "Зупинити генерацію", "Detener", "Detener generación", "Parar", "Parar geração", "Stopp", "Generierung stoppen", "Arrêter", "Arrêter la génération" };
 
         internal static ComposerAction PrimaryAction(string name)
         {
+            foreach (string allowed in BusyNames)
+                if (string.Equals(name, allowed, StringComparison.OrdinalIgnoreCase)) return ComposerAction.Busy;
             foreach (string allowed in SendNames)
                 if (string.Equals(name, allowed, StringComparison.OrdinalIgnoreCase)) return ComposerAction.Send;
             foreach (string allowed in VoiceNames)
@@ -194,7 +202,17 @@ namespace CodexTray
             bool verifiedValueBlank, bool structuralBlank, bool unknownAttachment, bool progress, out bool waiting)
         {
             waiting = false;
-            if (primaryCount != 1 || !directParent || action == ComposerAction.Unknown) return DraftState.Unknown;
+            if (primaryCount != 1 || !directParent) return DraftState.Unknown;
+            if (action == ComposerAction.Busy) { waiting = true; return DraftState.Unknown; }
+            // Unknown localized primary controls are NEVER invoked. A positively verified
+            // empty editor can still use the existing exact-thread queue transport.
+            if (action == ComposerAction.Unknown)
+            {
+                if (enabled && !storedDraft && !unknownAttachment && !progress && verifiedValueBlank && structuralBlank)
+                    return DraftState.Empty;
+                waiting = progress || storedDraft || unknownAttachment;
+                return DraftState.Unknown;
+            }
             if (action == ComposerAction.Send && !invokable) return DraftState.Unknown;
             if (progress || (action == ComposerAction.VoicePlaceholder && !enabled)) { waiting = true; return DraftState.Unknown; }
             if (action == ComposerAction.Send && enabled) return DraftState.Occupied;
@@ -364,19 +382,26 @@ namespace CodexTray
             return IsKnownToolbarGlyph(cls, false, parentVerified, true);
         }
 
+        internal static bool IsPossibleAttachmentControl(string name,string cls,bool button)
+        {
+            foreach (string token in new[]{"attachment-chip","attachment-preview","attachment-item","file-chip","file-preview","file-attachment","composer-attachment"})
+                if (HasClassToken(cls,token)) return true;
+            if (!button || string.IsNullOrEmpty(name)) return false;
+            foreach (string prefix in new[]{"Remove ","Удалить ","Видалити ","Вилучити ","Eliminar ","Remover ","Entfernen ","Supprimer ","Retirer "})
+                if (name.StartsWith(prefix,StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
         private static void ComposerContent(AutomationElement group, AutomationElement edit, out bool progress, out bool unknownAttachment)
         {
             progress = false; unknownAttachment = false;
             foreach (AutomationElement child in group.FindAll(TreeScope.Descendants, Condition.TrueCondition))
             {
+                if (IsPossibleAttachmentControl(child.Current.Name,child.Current.ClassName,child.Current.ControlType == ControlType.Button)) unknownAttachment = true;
                 if (child.Current.IsOffscreen) continue;
                 if (child.Current.ControlType == ControlType.ProgressBar) progress = true;
                 if (child.Current.ControlType == ControlType.Image && !SmallToolbarGlyph(child, group, edit)) unknownAttachment = true;
-                if (child.Current.ControlType != ControlType.Button) continue;
-                string name = child.Current.Name ?? "";
-                if (name.StartsWith("Remove ", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Удалить ", StringComparison.OrdinalIgnoreCase) ||
-                    name.StartsWith("Видалити ", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Eliminar ", StringComparison.OrdinalIgnoreCase) ||
-                    name.StartsWith("Remover ", StringComparison.OrdinalIgnoreCase)) unknownAttachment = true;
+
             }
         }
 
@@ -531,14 +556,13 @@ namespace CodexTray
                     if (IsPrimary(e)) { primaryCount++; primary = e; }
                 if (primaryCount != 1 || primary == null || !Same(walker.GetParent(primary), group)) return DraftState.Unknown;
                 ComposerAction action = PrimaryAction(primary.Current.Name);
-                if (action == ComposerAction.Unknown) return DraftState.Unknown;
                 bool enabled = primary.Current.IsEnabled;
                 object invoke;
                 bool invokable = action == ComposerAction.Send && primary.TryGetCurrentPattern(InvokePattern.Pattern, out invoke);
                 bool progress, unknownAttachment;
                 ComposerContent(group, edit, out progress, out unknownAttachment);
                 bool structuralBlank = false, verifiedValueBlank = false, boundedTextBlank = false;
-                if (!progress && !unknownAttachment && !storedDraft && (action == ComposerAction.VoicePlaceholder || !enabled))
+                if (!progress && !unknownAttachment && !storedDraft && (action == ComposerAction.VoicePlaceholder || action == ComposerAction.Unknown || !enabled))
                 {
                     structuralBlank = HasStructuralBlank(edit);
                     bool valueSupported;

@@ -2,6 +2,13 @@
 
 All notable changes to **CodexTray** from `v1.0.0` onward. Downloads are available on the [releases page](https://github.com/MagInIimo/CodexTray/releases).
 
+## v2.0.7 — 2026-12-28
+
+- Recognize the Ukrainian empty Codex composer and additional localized labels. With an unknown primary label, allow only the exact-thread queue path when the editor value and its single empty structural marker are positively verified, no stored draft, attachment or upload is detected, and the task is not running. Unknown and busy controls are never invoked.
+- Preserve existing text/attachments and the known native Send path. Add structural and localized attachment guards, including German/French, and recheck spending permission immediately before queuing.
+- Continuous mode (turn off Only on limit) schedules each proven completed turn, independently of the reset window, and does not replay the same completion, any pending receipt, a manually aborted turn, or a more recent user submission. New installations default to continuous mode with zero selected chats; existing saved settings are unchanged.
+- Validation: 707 offline assertions plus native window anchor/scroll checks. No live user prompts were submitted in these tests. The reported Ukrainian desktop needs a live retest on that actual machine.
+
 ## v2.0.6 — 2026-12-28
 
 - Reserve an explicit gap between localized labels and percentages in the two-row widget, including long labels and 100%. Keep percentage values right-aligned and preserve the compact layout's natural width.

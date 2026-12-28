@@ -5,9 +5,9 @@
 <h1 align="center">CodexTray</h1>
 <p align="center"><b>Следи за лимитами. Продолжай работу.</b></p>
 <p align="center">Лёгкий нативный помощник Codex Desktop для Windows.</p>
-<p align="center"><b>v2.0.6</b> · Windows 10 / 11 (x64) · 7 языков · MIT</p>
+<p align="center"><b>v2.0.7</b> · Windows 10 / 11 (x64) · 7 языков · MIT</p>
 <p align="center">
-  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.6/CodexTray.exe"><b>Скачать v2.0.6</b></a> · <a href="CHANGELOG.md">Что нового</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Сообщить об ошибке</a>
+  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.7/CodexTray.exe"><b>Скачать v2.0.7</b></a> · <a href="CHANGELOG.md">Что нового</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Сообщить об ошибке</a>
 </p>
 <p align="right"><sub>Разработчик: MagInIimo</sub></p>
 
@@ -19,7 +19,7 @@
 
 ## Что нового в 2.0
 
-**v2.0.6:** Добавлен обязательный отступ между локализованными подписями и процентами в двухстрочном виджете; исправлено сокращение дней на украинском. Проверены все семь языков, включая 0% и 100%. Пройдено 662 офлайн-проверки.
+**v2.0.7:** Автопродолжение каждого подтверждённого завершённого хода (выключите «Только при лимите» для постоянного режима). Распознавание пустого редактора поддерживает украинский и другие языки; неизвестные кнопки не нажимаются. Черновики и вложения сохраняются. Пройдено 707 офлайн-проверок и нативные тесты окна.
 
 <p align="center"><img src="docs/widget_stacked_uk.png" alt="Двухстрочный виджет на украинском; демонстрационные данные" width="250" /></p>
 <p align="center"><sub>Двухстрочный виджет на украинском; демонстрационные данные</sub></p>
@@ -55,9 +55,9 @@
 
 | Система | Среда | Файл | Размер |
 |---|---|---|---|
-| Windows 10 / 11 (x64) | `.NET Framework 4.8` (встроена) | [CodexTray.exe v2.0.6](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.6/CodexTray.exe) | 451 KiB |
+| Windows 10 / 11 (x64) | `.NET Framework 4.8` (встроена) | [CodexTray.exe v2.0.7](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.7/CodexTray.exe) | 456 KiB |
 
-SHA-256: `AEE1F8DF359150960524DE0324A9AB4324F2B409BE3B89E60CB3C75D822D5A9A`
+SHA-256: `C72F6D4E65FC275474DDFE04C9E17AD7DD72CEA22D855E481A3B169BC02967E6`
 
 Запусти EXE для установки или обновления своей копии. Права администратора не нужны. Все опубликованные версии находятся на [странице релизов](https://github.com/MagInIimo/CodexTray/releases).
 

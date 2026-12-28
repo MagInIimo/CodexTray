@@ -5,9 +5,9 @@
 <h1 align="center">CodexTray</h1>
 <p align="center"><b>Know your limits. Keep your chats moving.</b></p>
 <p align="center">A lightweight native Windows companion for Codex Desktop.</p>
-<p align="center"><b>v2.0.6</b> · Windows 10 / 11 (x64) · 7 languages · MIT</p>
+<p align="center"><b>v2.0.7</b> · Windows 10 / 11 (x64) · 7 languages · MIT</p>
 <p align="center">
-  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.6/CodexTray.exe"><b>Download v2.0.6</b></a> · <a href="CHANGELOG.md">What's new</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Report an issue</a>
+  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.7/CodexTray.exe"><b>Download v2.0.7</b></a> · <a href="CHANGELOG.md">What's new</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Report an issue</a>
 </p>
 <p align="right"><sub>Developed by MagInIimo</sub></p>
 
@@ -19,7 +19,7 @@
 
 ## What's new in 2.0
 
-**v2.0.6:** Explicit spacing between localized labels and right-aligned percentages in the two-row widget; correct Ukrainian day abbreviation. Checked all seven languages, including 0% and 100%. 662 offline assertions passed.
+**v2.0.7:** Automatic continuation can resume each verified completed turn (turn off **Only on limit** for continuous mode). Empty editor recognition now supports Ukrainian and other languages; unknown controls are never clicked. Existing text and attachments remain intact. 707 offline assertions and native window checks passed.
 
 <p align="center"><img src="docs/widget_stacked_uk.png" alt="Two-row Ukrainian widget; demonstration data" width="250" /></p>
 <p align="center"><sub>Two-row Ukrainian widget; demonstration data</sub></p>
@@ -55,9 +55,9 @@
 
 | Platform | Runtime | File | Size |
 |---|---|---|---|
-| Windows 10 / 11 (x64) | `.NET Framework 4.8` (built-in) | [CodexTray.exe v2.0.6](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.6/CodexTray.exe) | 451 KiB |
+| Windows 10 / 11 (x64) | `.NET Framework 4.8` (built-in) | [CodexTray.exe v2.0.7](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.7/CodexTray.exe) | 456 KiB |
 
-SHA-256: `AEE1F8DF359150960524DE0324A9AB4324F2B409BE3B89E60CB3C75D822D5A9A`
+SHA-256: `C72F6D4E65FC275474DDFE04C9E17AD7DD72CEA22D855E481A3B169BC02967E6`
 
 Run the EXE to install or update your per-user copy. No administrator rights are needed. All published versions are on the [Releases page](https://github.com/MagInIimo/CodexTray/releases).
 

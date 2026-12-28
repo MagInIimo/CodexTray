@@ -29,6 +29,7 @@ namespace CodexTray
             Loc.SetLanguage("en");
             var cfg=Config();
             Check(!cfg.AllowCredits,"New configs cannot opt in to paid credits implicitly");
+            Check(!cfg.OnlyOnLimit,"Fresh setup defaults to continuous mode only for explicitly selected chats");
             Check(!cfg.ShowUsedQuota,"Widget defaults to remaining quota display");
             Check(!cfg.UsePerChatMessages,"Shared is default");
             cfg.SetCommonMessage("common"); cfg.SetThreadMessage(B,"B only");
@@ -237,6 +238,8 @@ namespace CodexTray
             Check(DraftTransport.PrimaryAction("Отправить") == ComposerAction.Send && DraftTransport.PrimaryAction("Send") == ComposerAction.Send && DraftTransport.PrimaryAction("Надіслати") == ComposerAction.Send,"Existing localized Send allowlist remains");
             Check(DraftTransport.PrimaryAction("Start voice chat now") == ComposerAction.Unknown && DraftTransport.PrimaryAction("Send later") == ComposerAction.Unknown && DraftTransport.PrimaryAction("") == ComposerAction.Unknown,"Unknown or substring action never classified");
             Check(DraftTransport.IsKnownEmptyLabel("Работайте с Codex") && DraftTransport.IsKnownEmptyLabel("Work with Codex"),"Known exact UI placeholder labels");
+            foreach(string label in new[]{"Працюйте разом із Codex","Працюйте разом з Codex","Trabaja con Codex","Trabalhe com o Codex","Mit Codex arbeiten","Travailler avec Codex"}) Check(DraftTransport.IsKnownEmptyLabel(label),"Exact localized placeholder "+label);
+            foreach(string name in new[]{"Почати голосовий чат","Розпочати голосовий чат","Iniciar chat de voz","Iniciar conversa por voz","Sprachchat starten","Démarrer un chat vocal"}) Check(DraftTransport.PrimaryAction(name)==ComposerAction.VoicePlaceholder,"Localized voice is never a Send action "+name);
             Check(!DraftTransport.IsKnownEmptyLabel("Работайте с Codex теперь") && !DraftTransport.IsKnownEmptyLabel("Work with Codex!"),"Placeholder prefixes or arbitrary text never blank");
             Check(DraftTransport.IsEmptyStructure(1,true,"ProseMirror-trailingBreak",true),"Exact single trailing break structural proof");
             Check(!DraftTransport.IsEmptyStructure(2,true,"ProseMirror-trailingBreak",true) && !DraftTransport.IsEmptyStructure(1,true,"ProseMirror-trailingBreak-preview",true) && !DraftTransport.IsEmptyStructure(1,false,"ProseMirror-trailingBreak",true) && !DraftTransport.IsEmptyStructure(1,true,"ProseMirror-trailingBreak",false),"Missing/extra/nontext/foreign child cannot prove blank");
@@ -261,7 +264,16 @@ namespace CodexTray
             Check(DraftTransport.ClassifyComposer(ComposerAction.Send,1,true,false,true,false,true,false,false,false,false,out waiting)==DraftState.Empty&&!waiting,"Old disabled Send with bounded blank proof still uses configured fallback");
             Check(DraftTransport.ClassifyComposer(ComposerAction.Send,1,true,false,true,false,false,true,true,false,false,out waiting)==DraftState.Empty&&!waiting,"Disabled native Send + exact blank value and structure recognizes empty");
             Check(DraftTransport.ClassifyComposer(ComposerAction.Send,1,true,true,false,false,false,false,false,false,false,out waiting)==DraftState.Unknown&&!waiting,"Real Send without InvokePattern cannot dispatch");
-            Check(DraftTransport.ClassifyComposer(ComposerAction.Unknown,1,true,true,true,false,true,true,true,false,false,out waiting)==DraftState.Unknown&&!waiting,"Unverified action remains unknown even with blank proof");
+            Check(DraftTransport.ClassifyComposer(ComposerAction.Unknown,1,true,true,true,false,true,true,true,false,false,out waiting)==DraftState.Empty&&!waiting,"Unknown localized primary with strict blank structure uses queue only");
+            Check(DraftTransport.ClassifyComposer(ComposerAction.Unknown,1,true,true,true,true,true,true,true,false,false,out waiting)==DraftState.Unknown,"Unknown action cannot invoke existing draft");
+            Check(DraftTransport.ClassifyComposer(ComposerAction.Unknown,1,true,true,true,false,true,true,true,true,false,out waiting)==DraftState.Unknown,"Unknown action cannot override attachment");
+            Check(DraftTransport.ClassifyComposer(ComposerAction.Unknown,1,true,true,true,false,true,false,true,false,false,out waiting)==DraftState.Unknown,"Unknown action requires exact verified value");
+            Check(DraftTransport.ClassifyComposer(ComposerAction.Unknown,1,true,true,true,false,true,true,false,false,false,out waiting)==DraftState.Unknown,"Unknown action requires exact structure");
+            Check(DraftTransport.ClassifyComposer(ComposerAction.Unknown,1,true,false,true,false,true,true,true,false,false,out waiting)==DraftState.Unknown,"Disabled unknown primary never queues");
+            foreach(string stop in new[]{"Stop","Зупинити","Остановить","Detener","Parar","Stopp","Arrêter"}) Check(DraftTransport.PrimaryAction(stop)==ComposerAction.Busy,"Known active stop control is never send or empty");
+            Check(DraftTransport.ClassifyComposer(ComposerAction.Busy,1,true,true,true,false,true,true,true,false,false,out waiting)==DraftState.Unknown&&waiting,"Busy primary never queues");
+            foreach(string remove in new[]{"Видалити файл","Entfernen Bild","Supprimer fichier","Remove image","Eliminar archivo","Remover foto"}) Check(DraftTransport.IsPossibleAttachmentControl(remove,"",true),"Localized attachment remover "+remove);
+            Check(DraftTransport.IsPossibleAttachmentControl("","file-chip text",false)&&!DraftTransport.IsPossibleAttachmentControl("Add attachment","composer-toolbar",true),"Structural attachment guard does not mistake add toolbar for attachment");
         }
         static void DraftReservationStorage(string dir,long now)
         {
@@ -475,6 +487,22 @@ namespace CodexTray
             Check(!CodexTrayApp.IsAutoRecipient(cfg,c,snap),"Unchecked destination excluded");
             cfg.OnlyOnLimit=false;
             Check(CodexTrayApp.IsAutoRecipient(cfg,b,snap),"Completed destination eligible when limit-only off");
+            b.LastCompleteTs=DateTimeOffset.FromUnixTimeSeconds(now-40).ToString("o"); b.LastUserMsgTs=DateTimeOffset.FromUnixTimeSeconds(now-100).ToString("o");
+            Check(CodexTrayApp.DueWindow(cfg,b,snap,now,null)==now-40,"Continuous completed chat need not wait for quota reset");
+            string previousUser=b.LastUserMsgTs; b.LastUserMsgTs=DateTimeOffset.FromUnixTimeSeconds(now-10).ToString("o");
+            Check(!CodexTrayApp.DueWindow(cfg,b,snap,now,null).HasValue,"A new queued user message supersedes prior completion");b.LastUserMsgTs=previousUser;
+            b.LastAbortedTs=b.LastCompleteTs;Check(!CodexTrayApp.DueWindow(cfg,b,snap,now,null).HasValue,"Tied abort never resumes automatically");b.LastAbortedTs=null;
+            Check(CodexTrayApp.AlreadyAttempted(new SentRecord{CompleteTs=b.LastCompleteTs},now-40,b,true),"Same completed turn cannot be duplicated");
+            Check(CodexTrayApp.ReservationResetEpoch(cfg,b,now-40,null)==0L,"Continuous reservation does not pollute actual reset identity");
+            Check(!CodexTrayApp.AlreadyAttempted(new SentRecord{ResetEpoch=now-45,CompleteTs=DateTimeOffset.FromUnixTimeSeconds(now-45).ToString("o")},now-40,b,true),"New completed turn eligible even within same reset and ten minutes");
+            Check(CodexTrayApp.AlreadyAttempted(new SentRecord{PendingExistingDraft=true},now,b,true),"Continuous pending existing attachment blocks duplicate");
+            var idle=new ThreadInfo{Id=B,State=ThreadStateKind.Idle};
+            Check(CodexTrayApp.DueWindow(cfg,idle,snap,now,null)==1L && CodexTrayApp.AlreadyAttempted(new SentRecord(),1,idle,true),"Selected empty-history idle chat has one opportunity");
+            idle.LastUserMsgTs=b.LastUserMsgTs;Check(!CodexTrayApp.DueWindow(cfg,idle,snap,now,null).HasValue,"Unfinished user event is not idle");
+            var stopped=new ThreadInfo{Id=B,State=ThreadStateKind.Aborted,LastAbortedTs=b.LastCompleteTs};
+            Check(!CodexTrayApp.DueWindow(cfg,stopped,snap,now,null).HasValue,"Manual stop is respected in continuous mode");
+            snap.OrdinaryUsageAllowed=false;Check(!CodexTrayApp.DueWindow(cfg,b,snap,now,null).HasValue,"Continuous respects denied quota");snap.OrdinaryUsageAllowed=true;
+            Check(CodexTrayApp.SameAutoTurnSnapshot(b,b)&&!CodexTrayApp.SameAutoTurnSnapshot(b,idle),"Exact turn snapshot required before sending");
             b.InProgress=true;b.State=ThreadStateKind.Working;
             Check(!CodexTrayApp.IsAutoRecipient(cfg,b,snap),"Do not interrupt running chat");
             Check(CodexTrayApp.DueWindow(cfg,a,snap,now,now-120).HasValue,"Elapsed reset + buffer + fresh normal quota permits dispatch");
@@ -523,7 +551,7 @@ namespace CodexTray
                 Check(CodexMonitor.HasRecoveredLimit(hit,resumed,now)&&!CodexTrayApp.DueWindow(resumedCfg,hit,resumed,now,resumed.ObservedResetWindowEpoch,resumed.ObservedResetAtEpoch).HasValue,"Verified early reset restores quota while preserving the configured send buffer");
                 resumedPopup.Close();
             }
-            Loc.SetLanguage("en"); var cfg=Config();
+            Loc.SetLanguage("en"); var cfg=Config(); cfg.OnlyOnLimit=true;
             cfg.SetCommonMessage("shared fixture"); cfg.SetThreadMessage(B,"B fixture");
             var s=Snapshot(now);
             s.Threads.Add(new ThreadInfo{Id=A,Title="QA alpha",HitLimit=true,State=ThreadStateKind.Limit5h,RetryEpoch=now+120});

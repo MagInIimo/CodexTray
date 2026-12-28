@@ -900,7 +900,7 @@ namespace CodexTray
 
             // Two sleek compact toggle chips (mirrors TempTray aesthetic)
             UniformGrid toggleGrid = new UniformGrid { Columns = 2, Margin = new Thickness(0, 0, 0, 7) };
-            _pillAutoAfterReset = MakeToggleChip(Loc.T("Авто после сброса", "Auto after reset"), _config.AutoEnabled, delegate
+            _pillAutoAfterReset = MakeToggleChip(Loc.T("Автоматически", "Automatic", "Автоматично"), _config.AutoEnabled, delegate
             {
                 _config.AutoEnabled = !_config.AutoEnabled;
                 _config.Save();
@@ -909,8 +909,9 @@ namespace CodexTray
             });
             _pillAutoAfterReset.Margin = new Thickness(0, 0, 3, 0);
             SetTip(_pillAutoAfterReset, Loc.T(
-                "Автоматически отправлять текст в отмеченные чаты, когда сбросится 5-часовой лимит",
-                "Automatically send your message to checked chats once the 5-hour limit resets"));
+                "Продолжать выбранные свободные чаты, когда есть квота. Режим «Только при лимите» ограничивает отправку сбросом.",
+                "Continue selected idle chats when quota is available. Only on limit restricts sending to quota recovery.",
+                "Продовжувати вибрані вільні чати, коли є квота. Режим «Лише за ліміту» обмежує надсилання відновленням квоти."));
 
             _pillOnlyLimit = MakeToggleChip(Loc.T("Только при лимите", "Only on limit"), _config.OnlyOnLimit, delegate
             {
@@ -1737,8 +1738,10 @@ namespace CodexTray
             long? due = CodexTrayApp.DueWindow(_config,ti,_snapshot,now,_snapshot.ObservedResetWindowEpoch,_snapshot.ObservedResetAtEpoch);
             bool recovered = CodexMonitor.HasRecoveredLimit(ti,_snapshot,now);
             long? identity = due ?? (recovered && _snapshot.ObservedResetWindowEpoch.HasValue ? _snapshot.ObservedResetWindowEpoch : reset);
-            if (identity.HasValue && record != null && CodexTrayApp.AlreadyAttempted(record,identity.Value,ti))
-                return Loc.T("уже отправлено в этом окне", "already sent for this window", "уже надіслано в цьому вікні");
+            if (identity.HasValue && record != null && CodexTrayApp.AlreadyAttempted(record,identity.Value,ti,CodexTrayApp.IsContinuousRecipient(_config,ti)))
+                return CodexTrayApp.IsContinuousRecipient(_config,ti)
+                    ? Loc.T("этот ход уже продолжен", "already continued this turn", "цей хід уже продовжено")
+                    : Loc.T("уже отправлено в этом окне", "already sent for this window", "уже надіслано в цьому вікні");
             if (due.HasValue)
                 return Loc.T("в очереди на проверку", "queued for eligibility check", "у черзі на перевірку");
             if (!paid && ((ti.State == ThreadStateKind.LongLimit && !recovered) || _snapshot.WeeklyBlocked))
