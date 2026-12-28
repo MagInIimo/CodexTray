@@ -58,6 +58,7 @@ namespace CodexTray
         [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr window);
         [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint from, uint to, bool attach);
         [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+        [DllImport("kernel32.dll",CharSet=CharSet.Unicode)] private static extern int GetPackageFamilyName(IntPtr process,ref uint length,StringBuilder family);
 
         private static bool AcquireForeground(DraftTarget target)
         {
@@ -245,30 +246,60 @@ namespace CodexTray
             return UniqueWindow(out ambiguous);
         }
 
+        internal static bool IsPackagedCodexPath(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return false;
+            string file=Path.GetFileName(path);
+            return (string.Equals(file,"ChatGPT.exe",StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(file,"Codex.exe",StringComparison.OrdinalIgnoreCase)) &&
+                path.IndexOf("\\WindowsApps\\OpenAI.Codex_",StringComparison.OrdinalIgnoreCase)>=0;
+        }
+
+        internal static bool IsCodexPackageFamily(string family)
+        {
+            return string.Equals(family,"OpenAI.Codex_2p2nqsd0c76g0",StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsRealCodexPackage(Process process)
+        {
+            uint length=256;
+            var family=new StringBuilder((int)length);
+            return GetPackageFamilyName(process.Handle,ref length,family)==0 && IsCodexPackageFamily(family.ToString());
+        }
+
         private static IntPtr UniqueWindow(out bool ambiguous)
         {
-            ambiguous = false;
+            bool uncertain=false;
+            IntPtr result=IntPtr.Zero;
             try
             {
-                var root = AutomationElement.RootElement;
-                var windows = root.FindAll(TreeScope.Children, new AndCondition(
-                    new PropertyCondition(AutomationElement.NameProperty, "ChatGPT"),
-                    new PropertyCondition(AutomationElement.ClassNameProperty, "Chrome_WidgetWin_1")));
-                IntPtr result = IntPtr.Zero;
-                foreach (AutomationElement win in windows)
+                Interop.EnumWindows(delegate(IntPtr hwnd,IntPtr ignored)
                 {
-                    using (Process p = Process.GetProcessById(win.Current.ProcessId))
+                    if (!Interop.IsWindowVisible(hwnd)) return true;
+                    var cls=new StringBuilder(128);
+                    Interop.GetClassName(hwnd,cls,cls.Capacity);
+                    if (!string.Equals(cls.ToString(),"Chrome_WidgetWin_1",StringComparison.Ordinal)) return true;
+                    uint pid;
+                    if (GetWindowThreadProcessId(hwnd,out pid)==0) return true;
+                    bool candidate=false;
+                    try
                     {
-                        string path = p.MainModule.FileName;
-                        if (!string.Equals(Path.GetFileName(path), "ChatGPT.exe", StringComparison.OrdinalIgnoreCase) ||
-                            path.IndexOf("\\WindowsApps\\OpenAI.Codex_", StringComparison.OrdinalIgnoreCase) < 0) continue;
-                        if (result != IntPtr.Zero) { ambiguous = true; return IntPtr.Zero; }
-                        result = new IntPtr(win.Current.NativeWindowHandle);
+                        using (Process p=Process.GetProcessById((int)pid))
+                        {
+                            candidate=string.Equals(p.ProcessName,"ChatGPT",StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(p.ProcessName,"Codex",StringComparison.OrdinalIgnoreCase);
+                            if (!candidate || !IsPackagedCodexPath(p.MainModule.FileName) || !IsRealCodexPackage(p)) return true;
+                        }
+                        if (result!=IntPtr.Zero && result!=hwnd) { uncertain=true; return false; }
+                        result=hwnd;
                     }
-                }
-                return result;
+                    catch { if (candidate) uncertain=true; }
+                    return true;
+                },IntPtr.Zero);
             }
-            catch { ambiguous = true; return IntPtr.Zero; }
+            catch { uncertain=true; }
+            ambiguous=uncertain;
+            return ambiguous?IntPtr.Zero:result;
         }
 
         private static bool HasSingleAppWindow(IntPtr window)
@@ -595,44 +626,93 @@ namespace CodexTray
         private static bool ReadState(DraftTarget target, out bool routeMatches, out bool storedDraft, bool initialize)
         {
             routeMatches = false; storedDraft = true;
+            if (!File.Exists(target.Database))
+            {
+                target.FailureReason=Loc.T("База состояния Codex не найдена [D02]","Codex state database not found [D02]","Базу стану Codex не знайдено [D02]");
+                return false;
+            }
             try
             {
+                target.FailureReason=Loc.T("Не удалось открыть базу состояния Codex [D03]","Could not open Codex state database [D03]","Не вдалося відкрити базу стану Codex [D03]");
                 using (var db = new ReadDatabase(target.Database))
                 {
+                    target.FailureReason=Loc.T("Владелец текущего окна Codex не подтверждён [D04]","Current Codex window owner not verified [D04]","Власника поточного вікна Codex не підтверджено [D04]");
                     string owner = Serializer().DeserializeObject(db.Query("SELECT value FROM settings WHERE scope='global' AND key='electron-renderer-content-owner' LIMIT 2") ?? "null") as string;
                     if (owner == null || owner.Length != 64) return false;
                     foreach (char ch in owner) if (!Uri.IsHexDigit(ch)) return false;
                     string scope = Scope(owner);
+                    target.FailureReason=Loc.T("Идентификатор выбранного чата не подтверждён [D05]","Selected chat identity not verified [D05]","Ідентифікатор вибраного чату не підтверджено [D05]");
                     string mapping = db.Query("SELECT value FROM settings WHERE scope=?1 AND key=?2 LIMIT 2", scope, "thread-client-id-v1:local%3A" + target.ThreadId);
                     string alias = Serializer().DeserializeObject(mapping ?? "null") as string;
                     if (mapping != null && !IsThreadAlias(alias, target.ThreadId)) return false;
                     if (mapping != null && db.Query("SELECT count(*) FROM settings WHERE scope=?1 AND key LIKE 'thread-client-id-v1:local%' AND value=?2", scope, mapping) != "1") return false;
                     if (!initialize && (!string.Equals(owner, target.Owner, StringComparison.Ordinal) || !string.Equals(alias, target.Alias, StringComparison.Ordinal))) return false;
                     target.Owner = owner; target.Alias = alias;
+                    target.FailureReason=Loc.T("Маршрут рабочего чата не найден [D06]","Desktop chat route not found [D06]","Маршрут робочого чату не знайдено [D06]");
                     string route = db.Query("SELECT value FROM settings WHERE scope=?1 AND key='desktop-last-route-v1' LIMIT 2", scope);
                     if (Route(route) == null) return false;
                     routeMatches = RouteMatches(route, target.ThreadId, alias);
                     // Project metadata only: do not retrieve prompt documents, attachment names or content.
                     const string keys = " AND key IN ('composer-prompt-drafts-v1','composer-prompt-drafts-v2','composer-retained-documents-v1')";
-                    string malformed = db.Query("SELECT count(*) FROM settings WHERE (scope='atom' OR scope=?1)" + keys + " AND CASE WHEN json_valid(value) THEN json_type(value)<>'object' ELSE 1 END", scope);
-                    if (malformed != "0") return false;
-                    string count = db.Query("SELECT count(*) FROM settings,json_each(settings.value) d WHERE (settings.scope='atom' OR settings.scope=?1) AND settings.key IN ('composer-prompt-drafts-v1','composer-prompt-drafts-v2','composer-retained-documents-v1') AND (instr(lower(CAST(d.key AS TEXT)),lower(?2))>0 OR (?3<>'' AND instr(lower(CAST(d.key AS TEXT)),lower(?3))>0) OR settings.key='composer-retained-documents-v1')", scope, target.ThreadId, alias ?? "");
-                    storedDraft = count != "0";
+                    target.FailureReason=Loc.T("Метаданные черновика не подтверждены [D07]","Draft metadata not verified [D07]","Метадані чернетки не підтверджено [D07]");
+                    try
+                    {
+                        string malformed = db.Query("SELECT count(*) FROM settings WHERE (scope='atom' OR scope=?1)" + keys + " AND CASE WHEN json_valid(value) THEN json_type(value)<>'object' ELSE 1 END", scope);
+                        if (malformed != "0") return false;
+                        string count = db.Query("SELECT count(*) FROM settings,json_each(settings.value) d WHERE (settings.scope='atom' OR settings.scope=?1) AND settings.key IN ('composer-prompt-drafts-v1','composer-prompt-drafts-v2','composer-retained-documents-v1') AND (instr(lower(CAST(d.key AS TEXT)),lower(?2))>0 OR (?3<>'' AND instr(lower(CAST(d.key AS TEXT)),lower(?3))>0) OR settings.key='composer-retained-documents-v1')", scope, target.ThreadId, alias ?? "");
+                        storedDraft = count != "0";
+                    }
+                    catch (IOException)
+                    {
+                        // Older system SQLite builds may not have JSON functions.
+                        // Only prove no stored draft if ALL relevant metadata rows are missing
+                        // or exactly empty maps; any other value blocks configured fallback.
+                        // Native positively identified Send can still submit a real draft.
+                        string nonempty=db.Query("SELECT count(*) FROM settings WHERE (scope='atom' OR scope=?1)" + keys +
+                            " AND (value IS NULL OR typeof(value)<>'text' OR trim(value)<>'{}')",scope);
+                        storedDraft=nonempty!="0";
+                    }
                     return db.Query("SELECT value FROM settings WHERE scope='global' AND key='electron-renderer-content-owner' LIMIT 2") == Serializer().Serialize(owner);
                 }
             }
             catch { return false; }
         }
 
-        internal static DraftTarget Probe(ThreadInfo ti, Action<string> log, bool manual = false)
+        internal static bool IsThreadUnderHome(string filePath,string home)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(filePath) || string.IsNullOrWhiteSpace(home)) return false;
+                string path=Path.GetFullPath(filePath);
+                string root=Path.GetFullPath(home).TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar;
+                if (!path.StartsWith(root+"sessions"+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase) &&
+                    !path.StartsWith(root+"archived_sessions"+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)) return false;
+                // The queue chooses the nearest sessions ancestor; its home must agree exactly.
+                var dir=new FileInfo(path).Directory;
+                while (dir!=null)
+                {
+                    if (dir.Name.Equals("sessions",StringComparison.OrdinalIgnoreCase) || dir.Name.Equals("archived_sessions",StringComparison.OrdinalIgnoreCase))
+                        return dir.Parent!=null && string.Equals(dir.Parent.FullName.TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar,root,StringComparison.OrdinalIgnoreCase);
+                    dir=dir.Parent;
+                }
+                return false;
+            }
+            catch { return false; }
+        }
+
+        internal static DraftTarget Probe(ThreadInfo ti, Action<string> log, bool manual = false, string activeHome = null)
         {
             var target = new DraftTarget { State = DraftState.Unknown, FailureReason = Loc.T("Неверный или неподдерживаемый чат", "Invalid or unsupported chat", "Неправильний або непідтримуваний чат") };
             Guid id;
             if (ti == null || !Guid.TryParseExact(ti.Id, "D", out id) || string.IsNullOrEmpty(ti.FilePath)) return target;
-            string home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex");
+            string home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".codex");
             try
             {
-                if (!Path.GetFullPath(ti.FilePath).StartsWith(Path.GetFullPath(home).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) return target;
+                // The packaged desktop's active route/owner must come from its known local state.
+                // A custom log directory alone does not establish that it belongs to this HWND.
+                if (!IsThreadUnderHome(ti.FilePath,home) ||
+                    (!string.IsNullOrWhiteSpace(activeHome) && !string.Equals(Path.GetFullPath(activeHome).TrimEnd(Path.DirectorySeparatorChar),Path.GetFullPath(home).TrimEnd(Path.DirectorySeparatorChar),StringComparison.OrdinalIgnoreCase)))
+                { target.FailureReason=Loc.T("Папка чата не совпадает с проверенным профилем Codex [D01]","Chat home does not match verified Codex profile [D01]","Папка чату не збігається з перевіреним профілем Codex [D01]"); return target; }
                 target.Database = Path.Combine(home, ".codex-global-state.sqlite");
                 target.ThreadId = id.ToString("D"); target.Title = ti.Title;
                 string suffix = " \u00b7 " + target.ThreadId.Substring(0, 8);
@@ -682,6 +762,24 @@ namespace CodexTray
                 else Thread.Sleep(350); // allow a persisted draft's debounced metadata to settle
                 target.FailureReason = Loc.T("Маршрут выбранного чата не подтверждён", "Selected chat route is not verified", "Маршрут вибраного чату не підтверджено");
                 if (!ReadState(target, out routeMatches, out storedDraft, false) || !routeMatches) return target;
+                // Fast path: exact selected composer already stable, do not move or maximize.
+                if (HasSingleAppWindow(target.Window))
+                {
+                    AutomationElement firstButton, secondButton;
+                    DraftState first=Composer(target,storedDraft,out firstButton);
+                    if (first!=DraftState.Unknown)
+                    {
+                        Thread.Sleep(125);
+                        if (ReadState(target,out routeMatches,out storedDraft,false) && routeMatches && HasSingleAppWindow(target.Window))
+                        {
+                            DraftState second=Composer(target,storedDraft,out secondButton);
+                            if (first==second && (second==DraftState.Empty || Same(firstButton,secondButton)) &&
+                                ReadState(target,out routeMatches,out storedDraft,false) && routeMatches &&
+                                (second!=DraftState.Empty || !storedDraft) && HasSingleAppWindow(target.Window))
+                            { target.State=second; return target; }
+                        }
+                    }
+                }
                 // Maximize the exact positively identified Codex window for a consistent composer layout.
                 // Do not maximize an unrelated foreground window.
                 if (target.Window == IntPtr.Zero || UniqueWindow() != target.Window) return target;

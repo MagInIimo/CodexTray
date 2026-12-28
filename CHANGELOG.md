@@ -2,6 +2,13 @@
 
 All notable changes to **CodexTray** from `v1.0.0` onward. Downloads are available on the [releases page](https://github.com/MagInIimo/CodexTray/releases).
 
+## v2.0.8 — 2026-12-28
+
+- Identify the actual official OpenAI.Codex Windows package and unique native window without depending on its localized title. For the already-open exact selected composer, two consistent verified observations now avoid unnecessary maximize/restore operations.
+- Improve compatibility with older Windows SQLite builds by proving that all relevant stored-draft maps are absent or exactly empty when JSON functions are unavailable. Any nonempty/unknown retained data blocks the configured fallback; verified native Send can still deliver existing drafts. Keep the known Desktop home and exact nearest session ancestor checks.
+- Put the exact failure reason first, wrap the status text and retain the full tooltip; use non-sensitive diagnostic stage codes for missing/incompatible state. No unknown button is invoked, no content is copied, and all prior quota and receipt safeguards remain.
+- Validation: 713 offline assertions, native window checks, and read-only live verification of a unique official window plus successful database metadata read. No user messages submitted in tests. Original affected computer requires live retest.
+
 ## v2.0.7 — 2026-12-28
 
 - Recognize the Ukrainian empty Codex composer and additional localized labels. With an unknown primary label, allow only the exact-thread queue path when the editor value and its single empty structural marker are positively verified, no stored draft, attachment or upload is detected, and the task is not running. Unknown and busy controls are never invoked.

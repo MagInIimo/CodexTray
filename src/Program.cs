@@ -1086,14 +1086,13 @@ namespace CodexTray
                 eligible = true;
             }));
             if (!eligible) return;
-            using (DraftTarget draft = DraftTransport.Probe(candidate, SetLog, !automatic))
+            using (DraftTarget draft = DraftTransport.Probe(candidate, SetLog, !automatic, fresh.ActiveCodexHome))
             {
                 if (draft.State == DraftState.Unknown)
                 {
-                    SetLog(Loc.T("Пауза: не удалось безопасно проверить выбранный чат и его черновик: ",
-                        "Paused: could not safely verify the selected chat and its draft: ",
-                        "Пауза: не вдалося безпечно перевірити вибраний чат і його чернетку: ") + Short(candidate.Title) +
-                        (string.IsNullOrEmpty(draft.FailureReason) ? "" : " · " + draft.FailureReason));
+                    SetLog(Loc.T("Пауза: ", "Paused: ", "Пауза: ") +
+                        (string.IsNullOrEmpty(draft.FailureReason) ? Loc.T("Проверка чата не завершена","Chat verification incomplete","Перевірку чату не завершено") : draft.FailureReason) +
+                        " · " + Short(candidate.Title));
                     return;
                 }
                 DispatchVerifiedDraft(candidate, automatic, fresh, draft);

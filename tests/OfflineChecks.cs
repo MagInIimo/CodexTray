@@ -233,6 +233,14 @@ namespace CodexTray
         static void ComposerReadiness()
         {
             Check(DraftTransport.PrimaryAction("Начать голосовой чат") == ComposerAction.VoicePlaceholder,"Actual Russian voice CTA is not Send");
+            Check(DraftTransport.IsPackagedCodexPath(@"C:\Program Files\WindowsApps\OpenAI.Codex_1.2.3_x64__xyz\app\ChatGPT.exe") &&
+                  DraftTransport.IsPackagedCodexPath(@"C:\Program Files\WindowsApps\OpenAI.Codex_1.2.3_x64__xyz\app\Codex.exe"),"Desktop identity independent of window title");
+            Check(!DraftTransport.IsPackagedCodexPath(@"C:\Other\ChatGPT.exe") && !DraftTransport.IsPackagedCodexPath(@"C:\Program Files\WindowsApps\Other_1\ChatGPT.exe"),"Spoof window executable rejected");
+            Check(DraftTransport.IsCodexPackageFamily("OpenAI.Codex_2p2nqsd0c76g0")&&!DraftTransport.IsCodexPackageFamily("OpenAI.Codex_fake")&&!DraftTransport.IsCodexPackageFamily(null),"Actual package family must match, not only file path");
+            Check(DraftTransport.IsThreadUnderHome(@"D:\CodexHome\sessions\2026\rollout.jsonl",@"D:\CodexHome") &&
+                  !DraftTransport.IsThreadUnderHome(@"D:\CodexHomeOther\sessions\rollout.jsonl",@"D:\CodexHome") &&
+                  !DraftTransport.IsThreadUnderHome(@"D:\CodexHome\config.json",@"D:\CodexHome") &&
+                  !DraftTransport.IsThreadUnderHome(@"D:\CodexHome\sessions\nested\sessions\fake.jsonl",@"D:\CodexHome"),"Session path must match exact nearest home");
             Check(DraftTransport.PrimaryAction("Start voice chat") == ComposerAction.VoicePlaceholder,"Exact English voice CTA is not Send");
             Check(DraftTransport.PrimaryAction("Start a voice chat") == ComposerAction.VoicePlaceholder,"Exact alternate English voice CTA is not Send");
             Check(DraftTransport.PrimaryAction("Отправить") == ComposerAction.Send && DraftTransport.PrimaryAction("Send") == ComposerAction.Send && DraftTransport.PrimaryAction("Надіслати") == ComposerAction.Send,"Existing localized Send allowlist remains");
@@ -559,6 +567,10 @@ namespace CodexTray
             s.Threads.Add(new ThreadInfo{Id=C,Title="QA omitted",State=ThreadStateKind.Limit5h});
             // Build actual WPF controls offscreen. Do not Show, submit, Save, or invoke the credit toggle.
             var p=new PopupWindow(cfg,false); p.UpdateSnapshot(s);
+            string reason="Paused: editor diagnostic "+new string('x',100);
+            p.SetLogLine(reason);
+            var status=Field<TextBlock>(p,"_logLine");
+            Check(status.Text==reason&&status.TextWrapping==TextWrapping.Wrap&&Equals(status.ToolTip,reason),"Full pause reason visible and tooltip retains exact status");
             var list=Field<StackPanel>(p,"_recipientList");var scope=Field<ComboBox>(p,"_messageScope");
             var box=Field<TextBox>(p,"_msgBox");var credits=Field<CheckBox>(p,"_creditToggle");
             Check(list.Children.Count==2,"Exactly two selected chat rows, no unchecked third");

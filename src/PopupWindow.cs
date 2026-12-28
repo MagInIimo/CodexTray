@@ -277,7 +277,7 @@ namespace CodexTray
         public void SetLogLine(string msg)
         {
             _statusLogText = msg ?? "";
-            if (_logLine != null) _logLine.Text = _statusLogText;
+            if (_logLine != null) { _logLine.Text = _statusLogText; _logLine.ToolTip = _statusLogText; }
         }
 
         public void SetSendingState(bool sending)
@@ -1063,7 +1063,7 @@ namespace CodexTray
                     : _statusLogText,
                 FontFamily = Theme.UiFont, FontSize = 9.8,
                 Foreground = Theme.FreezeBrush(_palette.MutedText),
-                TextTrimming = TextTrimming.CharacterEllipsis,
+                TextWrapping = TextWrapping.Wrap, ToolTip = _statusLogText,
                 Margin = new Thickness(1, 6, 1, 0)
             };
             sp.Children.Add(_logLine);
