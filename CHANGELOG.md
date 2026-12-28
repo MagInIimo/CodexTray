@@ -2,6 +2,12 @@
 
 All notable changes to **CodexTray** from `v1.0.0` onward. Downloads are available on the [releases page](https://github.com/MagInIimo/CodexTray/releases).
 
+## v2.0.6 — 2026-12-28
+
+- Reserve an explicit gap between localized labels and percentages in the two-row widget, including long labels and 100%. Keep percentage values right-aligned and preserve the compact layout's natural width.
+- Use the existing Ukrainian localized week abbreviation, instead of the Russian abbreviation.
+- Validation: 662 offline assertions, including actual WPF geometry for all seven languages at 0%, 32%/68% and 100%. Rendered a Ukrainian demonstration at 100%/32%. Installed locally with settings unchanged; the next real quota reset remains scheduled for verification.
+
 ## v2.0.5 - 2026-12-28
 
 - Show the available local Codex companion or user-selected fallback portrait in the horizontal taskbar pill, keeping its icon footprint fixed. Use the standard Codex glyph when neither is available. The visible portrait refreshes when the selection or fallback changes; no installed pet artwork is distributed.

@@ -5,9 +5,9 @@
 <h1 align="center">CodexTray</h1>
 <p align="center"><b>Controla tus límites. Sigue avanzando.</b></p>
 <p align="center">Un asistente nativo y ligero de Codex Desktop para Windows.</p>
-<p align="center"><b>v2.0.5</b> · Windows 10 / 11 (x64) · 7 idiomas · MIT</p>
+<p align="center"><b>v2.0.6</b> · Windows 10 / 11 (x64) · 7 idiomas · MIT</p>
 <p align="center">
-  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.5/CodexTray.exe"><b>Descargar v2.0.5</b></a> · <a href="CHANGELOG.md">Novedades</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Notificar un error</a>
+  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.6/CodexTray.exe"><b>Descargar v2.0.6</b></a> · <a href="CHANGELOG.md">Novedades</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Notificar un error</a>
 </p>
 <p align="right"><sub>Desarrollado por MagInIimo</sub></p>
 
@@ -19,7 +19,10 @@
 
 ## Novedades de 2.0
 
-**v2.0.5:** El widget horizontal muestra la mascota local seleccionada o la imagen alternativa. El selector manual de carpeta de Codex utiliza una ventana con propietario estable, acepta la carpeta de Codex o `sessions` y conserva los ajustes al cancelar. Los clics izquierdo y derecho alternan entre la vista general y el menú contextual. Se superaron 554 comprobaciones sin conexión y las pruebas de geometría de Windows.
+**v2.0.6:** Espaciado explícito entre etiquetas traducidas y porcentajes alineados a la derecha en el widget de dos filas; abreviatura ucraniana corregida. Los siete idiomas se probaron incluso con 0% y 100%. Superó 662 comprobaciones sin conexión.
+
+<p align="center"><img src="docs/widget_stacked_uk.png" alt="Widget de dos filas en ucraniano; datos de demostración" width="250" /></p>
+<p align="center"><sub>Widget de dos filas en ucraniano; datos de demostración</sub></p>
 
 <p align="center"><img src="docs/widget_horizontal.png" alt="Widget horizontal con mascota de demostración" width="330" /></p>
 <p align="center"><sub>Widget horizontal con mascota de demostración</sub></p>
@@ -52,9 +55,9 @@
 
 | Sistema | Entorno | Archivo | Tamaño |
 |---|---|---|---|
-| Windows 10 / 11 (x64) | `.NET Framework 4.8` | [CodexTray.exe v2.0.5](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.5/CodexTray.exe) | 451 KiB |
+| Windows 10 / 11 (x64) | `.NET Framework 4.8` | [CodexTray.exe v2.0.6](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.6/CodexTray.exe) | 451 KiB |
 
-SHA-256: `C3072E6355892F218E2F5A95F8AAD6100C54781359D8DD1A6CCD06C8BBE8BE50`
+SHA-256: `AEE1F8DF359150960524DE0324A9AB4324F2B409BE3B89E60CB3C75D822D5A9A`
 
 Ejecuta el EXE para instalar o actualizar tu copia sin permisos de administrador. Todas las versiones publicadas están en [Releases](https://github.com/MagInIimo/CodexTray/releases).
 

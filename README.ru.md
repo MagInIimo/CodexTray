@@ -5,9 +5,9 @@
 <h1 align="center">CodexTray</h1>
 <p align="center"><b>Следи за лимитами. Продолжай работу.</b></p>
 <p align="center">Лёгкий нативный помощник Codex Desktop для Windows.</p>
-<p align="center"><b>v2.0.5</b> · Windows 10 / 11 (x64) · 7 языков · MIT</p>
+<p align="center"><b>v2.0.6</b> · Windows 10 / 11 (x64) · 7 языков · MIT</p>
 <p align="center">
-  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.5/CodexTray.exe"><b>Скачать v2.0.5</b></a> · <a href="CHANGELOG.md">Что нового</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Сообщить об ошибке</a>
+  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.0.6/CodexTray.exe"><b>Скачать v2.0.6</b></a> · <a href="CHANGELOG.md">Что нового</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Сообщить об ошибке</a>
 </p>
 <p align="right"><sub>Разработчик: MagInIimo</sub></p>
 
@@ -19,7 +19,10 @@
 
 ## Что нового в 2.0
 
-**v2.0.5:** Горизонтальный виджет теперь показывает выбранного локального питомца или свою картинку. Ручной выбор папки Codex открывает привязанный диалог, принимает папку `.codex` или её `sessions` и сохраняет старые настройки при отмене. Левая и правая кнопки корректно переключают обзор и контекстное меню. Пройдены 554 офлайн-проверки и проверки геометрии окна Windows.
+**v2.0.6:** Добавлен обязательный отступ между локализованными подписями и процентами в двухстрочном виджете; исправлено сокращение дней на украинском. Проверены все семь языков, включая 0% и 100%. Пройдено 662 офлайн-проверки.
+
+<p align="center"><img src="docs/widget_stacked_uk.png" alt="Двухстрочный виджет на украинском; демонстрационные данные" width="250" /></p>
+<p align="center"><sub>Двухстрочный виджет на украинском; демонстрационные данные</sub></p>
 
 <p align="center"><img src="docs/widget_horizontal.png" alt="Горизонтальный виджет с демонстрационным питомцем" width="330" /></p>
 <p align="center"><sub>Горизонтальный виджет с демонстрационным питомцем</sub></p>
@@ -52,9 +55,9 @@
 
 | Система | Среда | Файл | Размер |
 |---|---|---|---|
-| Windows 10 / 11 (x64) | `.NET Framework 4.8` (встроена) | [CodexTray.exe v2.0.5](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.5/CodexTray.exe) | 451 KiB |
+| Windows 10 / 11 (x64) | `.NET Framework 4.8` (встроена) | [CodexTray.exe v2.0.6](https://github.com/MagInIimo/CodexTray/releases/download/v2.0.6/CodexTray.exe) | 451 KiB |
 
-SHA-256: `C3072E6355892F218E2F5A95F8AAD6100C54781359D8DD1A6CCD06C8BBE8BE50`
+SHA-256: `AEE1F8DF359150960524DE0324A9AB4324F2B409BE3B89E60CB3C75D822D5A9A`
 
 Запусти EXE для установки или обновления своей копии. Права администратора не нужны. Все опубликованные версии находятся на [странице релизов](https://github.com/MagInIimo/CodexTray/releases).
 

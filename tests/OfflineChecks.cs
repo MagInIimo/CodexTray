@@ -1164,6 +1164,38 @@ namespace CodexTray
             BuildPetArchive(p,32,32,false);
             Check(CodexPet.ReadIcon(p,"rocky")==null,"Unsupported sprite geometry rejected");
         }
+        static void LocalizedPillSpacing()
+        {
+            var cfg=Config();cfg.SetLayoutMode(WidgetLayoutMode.Stacked);cfg.ShowLabels=true;
+            var palette=Palette.Create(false);
+            foreach(string lang in Loc.SupportedLanguages)
+            {
+                Loc.SetLanguage(lang);
+                foreach(double used in new double[]{0,100,68})
+                {
+                    var snap=new CodexSnapshot{HasRateLimits=true,HasPrimaryQuota=true,HasSecondaryQuota=true,
+                        Used5hPct=used,UsedWeeklyPct=100-used};
+                    var host=new Grid{UseLayoutRounding=true};
+                    WidgetWindow.PopulateContent(host,snap,cfg,palette);
+                    var probe=new Border{BorderThickness=new Thickness(1),Child=host,UseLayoutRounding=true};
+                    probe.Measure(new Size(double.PositiveInfinity,40));
+                    double w=Math.Ceiling(probe.DesiredSize.Width)+2;
+                    probe.Arrange(new Rect(0,0,w,40));probe.UpdateLayout();
+                    double? right=null;
+                    foreach(Grid row in host.Children)
+                    {
+                        TextBlock label=(TextBlock)row.Children[1], value=(TextBlock)row.Children[2];
+                        var l=label.TranslatePoint(new Point(0,0),probe);var v=value.TranslatePoint(new Point(0,0),probe);
+                        Check(v.X-(l.X+label.ActualWidth)>=5,"Localized stacked gap "+lang+" "+used);
+                        Check(v.X+value.ActualWidth<=w-1&&value.ActualWidth>0,"Localized value fits "+lang+" "+used);
+                        if(right.HasValue)Check(Math.Abs(right.Value-(v.X+value.ActualWidth))<=1,"Right align percentage "+lang);
+                        right=v.X+value.ActualWidth;
+                    }
+                    if(lang=="uk")Same(((TextBlock)((Grid)host.Children[1]).Children[1]).Text,"7 дн","Ukrainian week uses localized abbreviation");
+                }
+            }
+            Loc.SetLanguage("en");
+        }
         static void CustomFallbackImage(string dir)
         {
             string input=Path.Combine(dir,"portrait-source.png"),jpeg=Path.Combine(dir,"portrait-source.jpg"),
@@ -1243,6 +1275,7 @@ namespace CodexTray
                 Check(!CodexMonitor.TryNormalizeSelectedCodexHome(null,out normalized)&&normalized=="","Cancelled/empty selection has no valid data home");
                 var dialogOwner=new CodexTrayApp.FolderDialogOwner(new IntPtr(123));Check(dialogOwner.Handle==new IntPtr(123),"Explicit native HWND owner preserved without subclassing the widget");
                 CustomFallbackImage(dir);
+                LocalizedPillSpacing();
                 Console.WriteLine("PASS: "+checks+" offline assertions.");return 0;
             } catch(Exception e){Console.Error.WriteLine("FAIL: "+e);return 1;}
         }

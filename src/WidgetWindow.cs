@@ -1007,7 +1007,7 @@ namespace CodexTray
 
                 UIElement row2 = BuildStackedPillRow(
                     q7Color,
-                    cfg.ShowLabels ? Loc.T("7д", "7d", "7д") : null,
+                    cfg.ShowLabels ? Loc.T("7д", "7d") : null,
                     cfg.ShowLabels ? pct7 : resetStr, labelCol, textCol);
                 Grid.SetRow(row2, 1);
                 host.Children.Add(row2);
@@ -1072,7 +1072,8 @@ namespace CodexTray
                     Foreground = Theme.FreezeBrush(textCol),
                     VerticalAlignment = VerticalAlignment.Center,
                     HorizontalAlignment = HorizontalAlignment.Right,
-                    Margin = new Thickness(0, -0.5, 0, 0)
+                    // Reserve real spacing even for long localized labels and 100%.
+                    Margin = new Thickness(6, -0.5, 0, 0)
                 };
                 Grid.SetColumn(val, 2);
                 g.Children.Add(val);
