@@ -5,9 +5,9 @@
 <h1 align="center">CodexTray</h1>
 <p align="center"><b>Следи за лимитами. Продолжай работу.</b></p>
 <p align="center">Лёгкий нативный помощник Codex Desktop для Windows.</p>
-<p align="center"><b>v2.1.4</b> · Windows 10 / 11 (x64) · 7 языков · MIT</p>
+<p align="center"><b>v2.1.5</b> · Windows 10 / 11 (x64) · 7 языков · MIT</p>
 <p align="center">
-  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.1.4/CodexTray.exe"><b>Скачать v2.1.4</b></a> · <a href="CHANGELOG.md">Что нового</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Сообщить об ошибке</a>
+  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.1.5/CodexTray.exe"><b>Скачать v2.1.5</b></a> · <a href="CHANGELOG.md">Что нового</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Сообщить об ошибке</a>
 </p>
 <p align="right"><sub>Разработчик: MagInIimo</sub></p>
 
@@ -55,9 +55,9 @@
 
 | Система | Среда | Файл | Размер |
 |---|---|---|---|
-| Windows 10 / 11 (x64) | `.NET Framework 4.8` (встроена) | [CodexTray.exe v2.1.4](https://github.com/MagInIimo/CodexTray/releases/download/v2.1.4/CodexTray.exe) | ~487 KiB |
+| Windows 10 / 11 (x64) | `.NET Framework 4.8` (встроена) | [CodexTray.exe v2.1.5](https://github.com/MagInIimo/CodexTray/releases/download/v2.1.5/CodexTray.exe) | ~487 KiB |
 
-SHA-256: см. [описание релиза](https://github.com/MagInIimo/CodexTray/releases/tag/v2.1.4).
+SHA-256: см. [описание релиза](https://github.com/MagInIimo/CodexTray/releases/tag/v2.1.5).
 
 Запусти EXE для установки или обновления своей копии. Права администратора не нужны. Все опубликованные версии находятся на [странице релизов](https://github.com/MagInIimo/CodexTray/releases).
 

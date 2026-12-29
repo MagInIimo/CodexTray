@@ -1307,10 +1307,38 @@ namespace CodexTray
             }
             finally { foreach(string p in new[]{input,jpeg,output,invalid}) File.Delete(p); }
         }
+        static void ButtonContentCenters()
+        {
+            var popup=new PopupWindow(Config(),false);
+            try
+            {
+                foreach(bool light in new[]{false,true})
+                {
+                    popup.SetTheme(light);
+                    foreach(string name in new[]{"_btnStyle","_btnAutostart","_btnExit","_btnStacked","_btnIv1","_limitsNav"})
+                    {
+                        var btn=Field<Button>(popup,name);
+                        btn.ApplyTemplate();
+                        btn.Measure(new Size(112,btn.Height));
+                        btn.Arrange(new Rect(0,0,112,btn.Height));
+                        btn.UpdateLayout();
+                        var bd=btn.Template.FindName("bd",btn) as Border;
+                        var presenter=bd==null?null:bd.Child as ContentPresenter;
+                        Check(presenter!=null,"Centered button has its template presenter: "+name);
+                        Check(presenter.RenderTransform.Value.IsIdentity,"No manual translation on content: "+name);
+                        Check(presenter.HorizontalAlignment==HorizontalAlignment.Center&&presenter.VerticalAlignment==VerticalAlignment.Center,"Both axes aligned center: "+name);
+                        var point=presenter.TranslatePoint(new Point(0,0),btn);
+                        Check(Math.Abs(point.Y+presenter.ActualHeight/2-btn.ActualHeight/2)<=0.5,"Actual vertical layout center: "+name);
+                        Check(Math.Abs(point.X+presenter.ActualWidth/2-btn.ActualWidth/2)<=0.5,"Actual horizontal layout center: "+name);
+                    }
+                }
+            }
+            finally { popup.Close(); }
+        }
         [STAThread] public static int Main(string[] args)
         {
             try { if(args.Length!=1) return 2; var dir=args[0];
-                Messages(dir); Credits(CodexMonitor.NowEpoch()); ParseCreditData(CodexMonitor.NowEpoch()); Receipts(dir); Recipients(CodexMonitor.NowEpoch()); Preview(CodexMonitor.NowEpoch()); UsageShares(CodexMonitor.NowEpoch()); TokenEvents(CodexMonitor.NowEpoch()); UsageUi(CodexMonitor.NowEpoch()); PetData(dir); PetArtwork(dir);
+                Messages(dir); Credits(CodexMonitor.NowEpoch()); ParseCreditData(CodexMonitor.NowEpoch()); Receipts(dir); Recipients(CodexMonitor.NowEpoch()); Preview(CodexMonitor.NowEpoch()); UsageShares(CodexMonitor.NowEpoch()); TokenEvents(CodexMonitor.NowEpoch()); UsageUi(CodexMonitor.NowEpoch()); ButtonContentCenters(); PetData(dir); PetArtwork(dir);
                 PetDatabase(dir); PetVisibility(dir); Metadata(dir); ConcurrentEditor(); DrawerLayout(); IntegratedEditor(CodexMonitor.NowEpoch()); DrawerPreviewPositions(); ChatViewport(CodexMonitor.NowEpoch()); CalendarUsage(CodexMonitor.NowEpoch()); ExpandedLanguages(CodexMonitor.NowEpoch()); WidgetWindows(CodexMonitor.NowEpoch()); DispatchReservation(CodexMonitor.NowEpoch()); RunningStop(CodexMonitor.NowEpoch()); VerifiedTurnIdentity(); BudgetStopResume(dir,CodexMonitor.NowEpoch()); EarlyReset(CodexMonitor.NowEpoch()); CreditStopUi(CodexMonitor.NowEpoch()); LiveQuotaFallback(CodexMonitor.NowEpoch()); DraftRouteIdentity(); ComposerReadiness(); DraftReservationStorage(dir,CodexMonitor.NowEpoch()); NativeDraftReceipt(dir);
                 HistoricalRetryEvidence();
                 Check(DraftTransport.IsVerifiedPaddingValue("\n",true),"Exact trailingBreak plus a single provider newline is empty");

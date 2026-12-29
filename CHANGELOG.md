@@ -2,6 +2,10 @@
 
 All notable changes to **CodexTray** from `v1.0.0` onward. Downloads are available on the [releases page](https://github.com/MagInIimo/CodexTray/releases).
 
+## v2.1.5
+
+- Center button text and icons without the previous one-DIP upward offset; button dimensions and existing hover actions remain unchanged.
+
 ## v2.1.4
 
 - Handle the initial Explorer keyboard-layout switcher window as well as its subsequent dismiss overlay. Both exact system window identities preserve the widget state throughout the switcher transition, including mixed taskbar samples.

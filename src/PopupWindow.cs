@@ -1262,7 +1262,6 @@ namespace CodexTray
             FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
             cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
             cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
-            cp.SetValue(UIElement.RenderTransformProperty, new TranslateTransform(0,-1));
             bd.AppendChild(cp);
             tpl.VisualTree = bd;
             MultiTrigger hov = new MultiTrigger();
@@ -1324,7 +1323,6 @@ namespace CodexTray
             FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
             cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
             cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
-            cp.SetValue(UIElement.RenderTransformProperty, new TranslateTransform(0,-1));
             bd.AppendChild(cp);
             tpl.VisualTree = bd;
             Trigger h = new Trigger { Property = Button.IsMouseOverProperty, Value = true };
