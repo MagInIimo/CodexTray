@@ -2,6 +2,10 @@
 
 All notable changes to **CodexTray** from `v1.0.0` onward. Downloads are available on the [releases page](https://github.com/MagInIimo/CodexTray/releases).
 
+## v2.1.2
+
+- Keep the tray widget visible when Windows 11 opens the keyboard layout selector on a visible taskbar. Preserve regular fullscreen and taskbar auto-hide behavior.
+
 ## v2.0.9 — 2026-12-28
 
 - Fix D01 for relocated, auto-discovered Codex homes (for example on E:). Resolve the actual selected session's nearest home identically to queue and credit checks; read its state database instead of hard-coding the C: user directory.

@@ -482,6 +482,41 @@ namespace CodexTray
             catch { return false; }
         }
 
+        [DllImport("kernel32.dll")]
+        private static extern IntPtr OpenProcess(uint access, bool inherit, uint processId);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        private static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder image, ref int length);
+
+        [DllImport("kernel32.dll")]
+        private static extern bool CloseHandle(IntPtr handle);
+
+        internal static bool IsWindowsInputOverlay(string className, string imagePath, string windowsDirectory)
+        {
+            if (className != "Windows.UI.Core.CoreWindow" || string.IsNullOrEmpty(windowsDirectory)) return false;
+            string expected = System.IO.Path.Combine(windowsDirectory, "SystemApps",
+                "MicrosoftWindows.Client.CBS_cw5n1h2txyewy", "TextInputHost.exe");
+            return string.Equals(imagePath, expected, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsWindowsInputOverlay(IntPtr hwnd, string className)
+        {
+            if (className != "Windows.UI.Core.CoreWindow") return false;
+            uint pid;
+            GetWindowThreadProcessId(hwnd, out pid);
+            if (pid == 0) return false;
+            IntPtr process = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, pid);
+            if (process == IntPtr.Zero) return false;
+            try
+            {
+                StringBuilder image = new StringBuilder(1024);
+                int capacity = image.Capacity;
+                return QueryFullProcessImageName(process, 0, image, ref capacity) &&
+                    IsWindowsInputOverlay(className, image.ToString(), Environment.GetFolderPath(Environment.SpecialFolder.Windows));
+            }
+            finally { CloseHandle(process); }
+        }
+
         private static bool IsDesktopOnlyClass(string clsName)
         {
             if (string.IsNullOrEmpty(clsName)) return false;
@@ -490,15 +525,26 @@ namespace CodexTray
                    clsName == "MultitaskingViewFrame" || clsName == "TaskListThumbnailWnd";
         }
 
-        private static bool IsPointOnTaskbar(int x, int y, IntPtr taskbarHwnd, uint ignorePid)
+        internal static bool? InputOverlayHiddenOverride(bool exactSameMonitorHost, bool prevHidden, IntPtr foreground,
+            bool hitL, IntPtr rootL, bool hitM, IntPtr rootM, bool hitR, IntPtr rootR)
+        {
+            if (!exactSameMonitorHost || foreground == IntPtr.Zero) return null;
+            // Do not mistake unrelated coverage for the transparent input surface.
+            if (!(hitL || rootL == foreground) || !(hitM || rootM == foreground) ||
+                !(hitR || rootR == foreground)) return null;
+            return prevHidden;
+        }
+
+        private static bool IsPointOnTaskbar(int x, int y, IntPtr taskbarHwnd, uint ignorePid, out IntPtr root)
         {
             POINT pt; pt.X = x; pt.Y = y;
             IntPtr hit = WindowFromPoint(pt);
+            root = hit == IntPtr.Zero ? IntPtr.Zero : GetAncestor(hit, GA_ROOT);
             if (hit == IntPtr.Zero) return false;
             uint pid;
             GetWindowThreadProcessId(hit, out pid);
             if (pid == ignorePid) return true;
-            return GetAncestor(hit, GA_ROOT) == taskbarHwnd;
+            return root == taskbarHwnd;
         }
 
         public static bool IsTaskbarHiddenOrObscured(IntPtr taskbarHwnd, RECT taskbarRect, bool checkFullscreen, bool prevHidden, uint myPid, out bool isStartOverlay)
@@ -522,13 +568,23 @@ namespace CodexTray
             int xL = taskbarRect.Left + Math.Min(80, Math.Max(12, taskbarRect.Width / 8));
             int xM = (taskbarRect.Left + taskbarRect.Right) / 2;
             int xR = taskbarRect.Right - Math.Min(28, Math.Max(10, taskbarRect.Width / 20));
-            bool hitL = IsPointOnTaskbar(xL, midY, taskbarHwnd, myPid);
-            bool hitM = IsPointOnTaskbar(xM, midY, taskbarHwnd, myPid);
-            bool hitR = IsPointOnTaskbar(xR, midY, taskbarHwnd, myPid);
-            if (!hitL && !hitM && !hitR)
-                return true;
-
+            IntPtr rootL, rootM, rootR;
+            bool hitL = IsPointOnTaskbar(xL, midY, taskbarHwnd, myPid, out rootL);
+            bool hitM = IsPointOnTaskbar(xM, midY, taskbarHwnd, myPid, out rootM);
+            bool hitR = IsPointOnTaskbar(xR, midY, taskbarHwnd, myPid, out rootR);
             IntPtr fg = GetForegroundWindow();
+            _clsBuf.Length = 0;
+            if (fg != IntPtr.Zero) GetClassName(fg, _clsBuf, _clsBuf.Capacity);
+            string clsName = _clsBuf.ToString();
+
+            // The input switcher uses a monitor-sized host even when the visible flyout is small.
+            // Retain the previous state (including true fullscreen hide) and the cached fullscreen HWND.
+            bool inputHost = fg != IntPtr.Zero && clsName == "Windows.UI.Core.CoreWindow" &&
+                MonitorFromWindow(fg, MONITOR_DEFAULTTOPRIMARY) == hMon && IsWindowsInputOverlay(fg, clsName);
+            bool? inputHidden = InputOverlayHiddenOverride(inputHost, prevHidden, fg,
+                hitL, rootL, hitM, rootM, hitR, rootR);
+            if (inputHidden.HasValue) return inputHidden.Value;
+            if (!hitL && !hitM && !hitR) return true;
             if (fg == IntPtr.Zero) return prevHidden;
             if (fg == taskbarHwnd) { _lastFullscreenHwnd = IntPtr.Zero; return false; }
 
@@ -536,9 +592,7 @@ namespace CodexTray
             GetWindowThreadProcessId(fg, out fgPid);
             if (fgPid == myPid) return false;
 
-            _clsBuf.Length = 0;
-            GetClassName(fg, _clsBuf, _clsBuf.Capacity);
-            string clsName = _clsBuf.ToString();
+
             if (IsDesktopOnlyClass(clsName)) { _lastFullscreenHwnd = IntPtr.Zero; return false; }
             if ((clsName == "Windows.UI.Core.CoreWindow" || clsName == "XamlExplorerHostIslandWindow") && IsStartOrSearchShellHost(fg))
             {
@@ -547,6 +601,7 @@ namespace CodexTray
                 isStartOverlay = true;
                 return false;
             }
+
             if (!IsWindowVisible(fg) || IsIconic(fg) || IsWindowCloaked(fg)) return false;
             if (MonitorFromWindow(fg, MONITOR_DEFAULTTOPRIMARY) != hMon) return false;
 

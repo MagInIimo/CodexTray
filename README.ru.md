@@ -5,9 +5,9 @@
 <h1 align="center">CodexTray</h1>
 <p align="center"><b>Следи за лимитами. Продолжай работу.</b></p>
 <p align="center">Лёгкий нативный помощник Codex Desktop для Windows.</p>
-<p align="center"><b>v2.1.1</b> · Windows 10 / 11 (x64) · 7 языков · MIT</p>
+<p align="center"><b>v2.1.2</b> · Windows 10 / 11 (x64) · 7 языков · MIT</p>
 <p align="center">
-  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.1.1/CodexTray.exe"><b>Скачать v2.1.1</b></a> · <a href="CHANGELOG.md">Что нового</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Сообщить об ошибке</a>
+  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.1.2/CodexTray.exe"><b>Скачать v2.1.2</b></a> · <a href="CHANGELOG.md">Что нового</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Сообщить об ошибке</a>
 </p>
 <p align="right"><sub>Разработчик: MagInIimo</sub></p>
 
@@ -19,7 +19,7 @@
 
 ## Что нового в 2.0
 
-**v2.1.1:** Ускорена проверка черновика на разных языках: один точный запрос UIA вместо повторных проходов. Убраны дубли проверок подготовки службы; финальные проверки квоты, чата, черновика и подтверждения сохранены. Автозапуск службы из v2.1.0 сохранён. 729 офлайн-проверок, 26 нативных проверок UIA и тесты интерфейса прошли.
+**v2.1.2:** Виджет больше не пропадает при открытии списка раскладок Windows 11 на видимой панели задач. Полноэкранный режим и автоскрытие панели работают как прежде.
 
 <p align="center"><img src="docs/widget_stacked_uk.png" alt="Двухстрочный виджет на украинском; демонстрационные данные" width="250" /></p>
 <p align="center"><sub>Двухстрочный виджет на украинском; демонстрационные данные</sub></p>
@@ -55,9 +55,9 @@
 
 | Система | Среда | Файл | Размер |
 |---|---|---|---|
-| Windows 10 / 11 (x64) | `.NET Framework 4.8` (встроена) | [CodexTray.exe v2.1.1](https://github.com/MagInIimo/CodexTray/releases/download/v2.1.1/CodexTray.exe) | 486 KiB |
+| Windows 10 / 11 (x64) | `.NET Framework 4.8` (встроена) | [CodexTray.exe v2.1.2](https://github.com/MagInIimo/CodexTray/releases/download/v2.1.2/CodexTray.exe) | ~487 KiB |
 
-SHA-256: `C02F6AD1A2888A701A946DDB390FAF9ACE08BCD95CD8DD8219647086D1366416`
+SHA-256: см. [описание релиза](https://github.com/MagInIimo/CodexTray/releases/tag/v2.1.2).
 
 Запусти EXE для установки или обновления своей копии. Права администратора не нужны. Все опубликованные версии находятся на [странице релизов](https://github.com/MagInIimo/CodexTray/releases).
 

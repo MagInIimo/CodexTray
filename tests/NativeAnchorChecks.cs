@@ -108,6 +108,24 @@ class NativeReview {
  }
  [STAThread] static void Main(){
   try{Interop.SetProcessDpiAwarenessContext(Interop.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);}catch{}
+  const string windows = @"C:\Windows", textInputHost = @"C:\Windows\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\TextInputHost.exe";
+  foreach (string language in Loc.SupportedLanguages) {
+   Loc.SetLanguage(language);
+   Check(Interop.IsWindowsInputOverlay("Windows.UI.Core.CoreWindow", textInputHost, windows),
+    "Win11 input surface classification is independent of UI language: " + language);
+  }
+  Check(!Interop.IsWindowsInputOverlay("Windows.UI.Core.CoreWindow", @"C:\Other\TextInputHost.exe", windows),
+   "Unrelated fullscreen CoreWindow is not exempted");
+  Check(!Interop.IsWindowsInputOverlay("OtherWindow", textInputHost, windows),
+   "Unrelated window class is not exempted");
+  IntPtr host = new IntPtr(1), other = new IntPtr(2);
+  Check(Interop.InputOverlayHiddenOverride(true, false, host, false, host, false, host, false, host)==false, "Exact host coverage preserves previously visible widget");
+  Check(Interop.InputOverlayHiddenOverride(true, true, host, false, host, false, host, false, host)==true, "Exact host coverage preserves previous fullscreen hide");
+  Check(Interop.InputOverlayHiddenOverride(true, false, host, true, other, false, host, true, other)==false, "Mixed taskbar and input host samples preserve visible");
+  Check(Interop.InputOverlayHiddenOverride(true, true, host, true, other, true, other, true, other)==true, "All physical taskbar hits preserve previous hidden state during input host");
+  Check(Interop.InputOverlayHiddenOverride(true, false, host, false, other, false, host, true, other)==null, "Unrelated coverage uses normal fullscreen rule");
+  Check(Interop.InputOverlayHiddenOverride(false, false, host, false, host, false, host, false, host)==null, "Unrelated foreground uses normal coverage rule");
+  Check(Interop.InputOverlayHiddenOverride(true, false, IntPtr.Zero, false, IntPtr.Zero, false, IntPtr.Zero, false, IntPtr.Zero)==null, "Missing windows cannot exempt coverage");
   Run(false);Run(true);RunTabs(false);RunTabs(true);
  }
 }
