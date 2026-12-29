@@ -5,9 +5,9 @@
 <h1 align="center">CodexTray</h1>
 <p align="center"><b>Know your limits. Keep your chats moving.</b></p>
 <p align="center">A lightweight native Windows companion for Codex Desktop.</p>
-<p align="center"><b>v2.1.3</b> · Windows 10 / 11 (x64) · 7 languages · MIT</p>
+<p align="center"><b>v2.1.4</b> · Windows 10 / 11 (x64) · 7 languages · MIT</p>
 <p align="center">
-  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.1.3/CodexTray.exe"><b>Download v2.1.3</b></a> · <a href="CHANGELOG.md">What's new</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Report an issue</a>
+  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.1.4/CodexTray.exe"><b>Download v2.1.4</b></a> · <a href="CHANGELOG.md">What's new</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Report an issue</a>
 </p>
 <p align="right"><sub>Developed by MagInIimo</sub></p>
 
@@ -19,7 +19,7 @@
 
 ## What's new in 2.0
 
-**v2.1.3:** Fix the Windows 11 keyboard layout selector when the transparent Explorer dismiss overlay covers the taskbar. Fullscreen and taskbar auto-hide behavior is unchanged.
+**v2.1.4:** Keep the widget visible throughout the Windows 11 keyboard layout switcher transition, including the initial switcher window and its subsequent transparent dismiss overlay.
 
 <p align="center"><img src="docs/widget_stacked_uk.png" alt="Two-row Ukrainian widget; demonstration data" width="250" /></p>
 <p align="center"><sub>Two-row Ukrainian widget; demonstration data</sub></p>
@@ -55,9 +55,9 @@
 
 | Platform | Runtime | File | Size |
 |---|---|---|---|
-| Windows 10 / 11 (x64) | `.NET Framework 4.8` (built-in) | [CodexTray.exe v2.1.3](https://github.com/MagInIimo/CodexTray/releases/download/v2.1.3/CodexTray.exe) | ~487 KiB |
+| Windows 10 / 11 (x64) | `.NET Framework 4.8` (built-in) | [CodexTray.exe v2.1.4](https://github.com/MagInIimo/CodexTray/releases/download/v2.1.4/CodexTray.exe) | ~487 KiB |
 
-SHA-256: see the [release notes](https://github.com/MagInIimo/CodexTray/releases/tag/v2.1.3).
+SHA-256: see the [release notes](https://github.com/MagInIimo/CodexTray/releases/tag/v2.1.4).
 
 Run the EXE to install or update your per-user copy. No administrator rights are needed. All published versions are on the [Releases page](https://github.com/MagInIimo/CodexTray/releases).
 

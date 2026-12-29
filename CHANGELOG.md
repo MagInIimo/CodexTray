@@ -2,6 +2,10 @@
 
 All notable changes to **CodexTray** from `v1.0.0` onward. Downloads are available on the [releases page](https://github.com/MagInIimo/CodexTray/releases).
 
+## v2.1.4
+
+- Handle the initial Explorer keyboard-layout switcher window as well as its subsequent dismiss overlay. Both exact system window identities preserve the widget state throughout the switcher transition, including mixed taskbar samples.
+
 ## v2.1.3
 
 - Fix the Windows 11 keyboard layout switcher when Explorer's invisible dismiss overlay covers the entire taskbar while an unrelated app retains keyboard focus. Preserve prior widget visibility only for verified coverage by the actual system overlay and taskbar.

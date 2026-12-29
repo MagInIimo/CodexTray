@@ -145,6 +145,32 @@ class NativeReview {
    "Unrelated or off-monitor sample leaves normal coverage policy active");
   Check(Interop.ShellInputDismissHiddenOverride(false, true, false, true, false, true, false)==null,
    "No exact overlay leaves normal policy active");
+  const string topLevelClass="Shell_InputSwitchTopLevelWindow";
+  bool topLevel=Interop.IsWindowsInputOverlay(topLevelClass, explorer, windows);
+  bool dismiss=Interop.IsWindowsInputOverlay(shellClass, explorer, windows);
+  Check(topLevel,"Exact initial Explorer switcher class accepted");
+  Check(!Interop.IsWindowsInputOverlay(topLevelClass,@"C:\Other\explorer.exe",windows),"Initial switcher wrong image rejected");
+  Check(!Interop.IsWindowsInputOverlay("Shell_InputSwitchOtherWindow",explorer,windows),"Unrelated prefix-matching Explorer class rejected");
+  foreach (bool initiallyHidden in new[] {false,true}) {
+   // Fixture follows the observed taskbar -> top-level -> dismiss -> taskbar sequence.
+   // Where the override is absent the ordinary foreground policy supplies the result.
+   bool previous=initiallyHidden;
+   bool? normal=Interop.ShellInputDismissHiddenOverride(previous,true,false,true,false,true,false);
+   Check(normal==null,"Normal taskbar delegates to base policy");
+   previous=normal??initiallyHidden;
+   previous=Interop.ShellInputDismissHiddenOverride(previous,false,topLevel,false,topLevel,false,topLevel)??!initiallyHidden;
+   Check(previous==initiallyHidden,"Initial switcher preserves visibility state: "+initiallyHidden);
+   previous=Interop.ShellInputDismissHiddenOverride(previous,false,dismiss,false,dismiss,false,dismiss)??!initiallyHidden;
+   Check(previous==initiallyHidden,"Dismiss overlay retains state through transition: "+initiallyHidden);
+   previous=Interop.ShellInputDismissHiddenOverride(previous,true,false,true,false,true,false)??initiallyHidden;
+   Check(previous==initiallyHidden,"Return to normal uses base policy: "+initiallyHidden);
+   Check(Interop.ShellInputDismissHiddenOverride(initiallyHidden,false,topLevel,false,dismiss,true,false)==initiallyHidden,
+    "Mixed exact classes and physical taskbar preserve state: "+initiallyHidden);
+   Check(Interop.ShellInputDismissHiddenOverride(initiallyHidden,false,topLevel,false,dismiss,false,dismiss)==initiallyHidden,
+    "Observed mix of all three overlay roots preserves state: "+initiallyHidden);
+  }
+  Check(Interop.ShellInputDismissHiddenOverride(false,false,topLevel,false,dismiss,false,false)==null,
+   "Mixed input surfaces and unrelated window do not exempt coverage");
   Run(false);Run(true);RunTabs(false);RunTabs(true);
  }
 }

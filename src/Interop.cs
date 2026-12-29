@@ -491,6 +491,12 @@ namespace CodexTray
         [DllImport("kernel32.dll")]
         private static extern bool CloseHandle(IntPtr handle);
 
+        private static bool IsShellInputSwitcherClass(string className)
+        {
+            return className == "Shell_InputSwitchDismissOverlay" ||
+                   className == "Shell_InputSwitchTopLevelWindow";
+        }
+
         internal static bool IsWindowsInputOverlay(string className, string imagePath, string windowsDirectory)
         {
             if (string.IsNullOrEmpty(windowsDirectory)) return false;
@@ -498,7 +504,7 @@ namespace CodexTray
             if (className == "Windows.UI.Core.CoreWindow")
                 expected = System.IO.Path.Combine(windowsDirectory, "SystemApps",
                     "MicrosoftWindows.Client.CBS_cw5n1h2txyewy", "TextInputHost.exe");
-            else if (className == "Shell_InputSwitchDismissOverlay")
+            else if (IsShellInputSwitcherClass(className))
                 expected = System.IO.Path.Combine(windowsDirectory, "explorer.exe");
             else return false;
             return string.Equals(imagePath, expected, StringComparison.OrdinalIgnoreCase);
@@ -506,7 +512,7 @@ namespace CodexTray
 
         private static bool IsWindowsInputOverlay(IntPtr hwnd, string className)
         {
-            if (className != "Windows.UI.Core.CoreWindow" && className != "Shell_InputSwitchDismissOverlay") return false;
+            if (className != "Windows.UI.Core.CoreWindow" && !IsShellInputSwitcherClass(className)) return false;
             uint pid;
             GetWindowThreadProcessId(hwnd, out pid);
             if (pid == 0) return false;
@@ -532,7 +538,7 @@ namespace CodexTray
             if (root == IntPtr.Zero) return false;
             StringBuilder cls = new StringBuilder(64);
             GetClassName(root, cls, cls.Capacity);
-            if (cls.ToString() != "Shell_InputSwitchDismissOverlay") return false;
+            if (!IsShellInputSwitcherClass(cls.ToString())) return false;
             uint rootPid, taskbarPid;
             GetWindowThreadProcessId(root, out rootPid);
             GetWindowThreadProcessId(taskbar, out taskbarPid);
@@ -604,7 +610,7 @@ namespace CodexTray
             bool hitL = IsPointOnTaskbar(xL, midY, taskbarHwnd, myPid, out rootL);
             bool hitM = IsPointOnTaskbar(xM, midY, taskbarHwnd, myPid, out rootM);
             bool hitR = IsPointOnTaskbar(xR, midY, taskbarHwnd, myPid, out rootR);
-            // Explorer may place a transparent monitor-sized dismiss overlay over the taskbar
+            // Explorer may place monitor-sized switcher and dismiss surfaces over the taskbar
             // while focus stays with the previously active app. Check sampled roots, not focus.
             bool overlayL = !hitL && IsShellInputDismissOverlay(rootL, hMon, taskbarHwnd);
             bool overlayM = !hitM && (rootM == rootL ? overlayL : IsShellInputDismissOverlay(rootM, hMon, taskbarHwnd));
