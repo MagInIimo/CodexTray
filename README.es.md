@@ -5,9 +5,9 @@
 <h1 align="center">CodexTray</h1>
 <p align="center"><b>Controla tus límites. Sigue avanzando.</b></p>
 <p align="center">Un asistente nativo y ligero de Codex Desktop para Windows.</p>
-<p align="center"><b>v2.1.2</b> · Windows 10 / 11 (x64) · 7 idiomas · MIT</p>
+<p align="center"><b>v2.1.3</b> · Windows 10 / 11 (x64) · 7 idiomas · MIT</p>
 <p align="center">
-  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.1.2/CodexTray.exe"><b>Descargar v2.1.2</b></a> · <a href="CHANGELOG.md">Novedades</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Notificar un error</a>
+  <a href="https://github.com/MagInIimo/CodexTray/releases/download/v2.1.3/CodexTray.exe"><b>Descargar v2.1.3</b></a> · <a href="CHANGELOG.md">Novedades</a> · <a href="https://github.com/MagInIimo/CodexTray/issues">Notificar un error</a>
 </p>
 <p align="right"><sub>Desarrollado por MagInIimo</sub></p>
 
@@ -19,7 +19,7 @@
 
 ## Novedades de 2.0
 
-**v2.1.2:** El widget sigue visible al abrir el selector de teclado de Windows 11 en una barra de tareas visible. Se mantiene el comportamiento de pantalla completa y ocultación automática.
+**v2.1.3:** Corrige la desaparición del widget al abrir el selector de teclado de Windows 11 cuando una ventana transparente de Explorer cubre la barra de tareas.
 
 <p align="center"><img src="docs/widget_stacked_uk.png" alt="Widget de dos filas en ucraniano; datos de demostración" width="250" /></p>
 <p align="center"><sub>Widget de dos filas en ucraniano; datos de demostración</sub></p>
@@ -55,9 +55,9 @@
 
 | Sistema | Entorno | Archivo | Tamaño |
 |---|---|---|---|
-| Windows 10 / 11 (x64) | `.NET Framework 4.8` | [CodexTray.exe v2.1.2](https://github.com/MagInIimo/CodexTray/releases/download/v2.1.2/CodexTray.exe) | ~487 KiB |
+| Windows 10 / 11 (x64) | `.NET Framework 4.8` | [CodexTray.exe v2.1.3](https://github.com/MagInIimo/CodexTray/releases/download/v2.1.3/CodexTray.exe) | ~487 KiB |
 
-SHA-256: consulta las [notas de la versión](https://github.com/MagInIimo/CodexTray/releases/tag/v2.1.2).
+SHA-256: consulta las [notas de la versión](https://github.com/MagInIimo/CodexTray/releases/tag/v2.1.3).
 
 Ejecuta el EXE para instalar o actualizar tu copia sin permisos de administrador. Todas las versiones publicadas están en [Releases](https://github.com/MagInIimo/CodexTray/releases).
 

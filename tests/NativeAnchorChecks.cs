@@ -126,6 +126,25 @@ class NativeReview {
   Check(Interop.InputOverlayHiddenOverride(true, false, host, false, other, false, host, true, other)==null, "Unrelated coverage uses normal fullscreen rule");
   Check(Interop.InputOverlayHiddenOverride(false, false, host, false, host, false, host, false, host)==null, "Unrelated foreground uses normal coverage rule");
   Check(Interop.InputOverlayHiddenOverride(true, false, IntPtr.Zero, false, IntPtr.Zero, false, IntPtr.Zero, false, IntPtr.Zero)==null, "Missing windows cannot exempt coverage");
+  const string shellClass="Shell_InputSwitchDismissOverlay", explorer=@"C:\Windows\explorer.exe";
+  Check(Interop.IsWindowsInputOverlay(shellClass, explorer, windows), "Exact Windows Explorer input dismiss overlay");
+  Check(!Interop.IsWindowsInputOverlay(shellClass, @"D:\Other\explorer.exe", windows), "Forged overlay path rejected");
+  Check(!Interop.IsWindowsInputOverlay("Shell_TrayWnd", explorer, windows), "Other Explorer class rejected");
+  Check(!Interop.IsWindowsInputOverlay(shellClass, textInputHost, windows), "Overlay class on wrong process rejected");
+  Check(Interop.IsShellInputDismissOwner(7676,7676,true), "Same monitor overlay owned by actual taskbar Explorer PID");
+  Check(!Interop.IsShellInputDismissOwner(7676,7676,false), "Off-monitor overlay rejected");
+  Check(!Interop.IsShellInputDismissOwner(7677,7676,true), "Other Explorer process rejected");
+  Check(!Interop.IsShellInputDismissOwner(0,0,true), "Unavailable process identity rejected");
+  Check(Interop.ShellInputDismissHiddenOverride(false, false, true, false, true, false, true)==false,
+   "All sampled roots exact dismiss overlay, unrelated foreground, visible remains visible");
+  Check(Interop.ShellInputDismissHiddenOverride(true, false, true, false, true, false, true)==true,
+   "All sampled roots exact dismiss overlay, unrelated foreground, hidden remains hidden");
+  Check(Interop.ShellInputDismissHiddenOverride(false, true, false, false, true, true, false)==false,
+   "Taskbar and exact overlay mixed sample preserves visible");
+  Check(Interop.ShellInputDismissHiddenOverride(false, false, false, false, true, true, false)==null,
+   "Unrelated or off-monitor sample leaves normal coverage policy active");
+  Check(Interop.ShellInputDismissHiddenOverride(false, true, false, true, false, true, false)==null,
+   "No exact overlay leaves normal policy active");
   Run(false);Run(true);RunTabs(false);RunTabs(true);
  }
 }

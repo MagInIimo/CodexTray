@@ -493,15 +493,20 @@ namespace CodexTray
 
         internal static bool IsWindowsInputOverlay(string className, string imagePath, string windowsDirectory)
         {
-            if (className != "Windows.UI.Core.CoreWindow" || string.IsNullOrEmpty(windowsDirectory)) return false;
-            string expected = System.IO.Path.Combine(windowsDirectory, "SystemApps",
-                "MicrosoftWindows.Client.CBS_cw5n1h2txyewy", "TextInputHost.exe");
+            if (string.IsNullOrEmpty(windowsDirectory)) return false;
+            string expected;
+            if (className == "Windows.UI.Core.CoreWindow")
+                expected = System.IO.Path.Combine(windowsDirectory, "SystemApps",
+                    "MicrosoftWindows.Client.CBS_cw5n1h2txyewy", "TextInputHost.exe");
+            else if (className == "Shell_InputSwitchDismissOverlay")
+                expected = System.IO.Path.Combine(windowsDirectory, "explorer.exe");
+            else return false;
             return string.Equals(imagePath, expected, StringComparison.OrdinalIgnoreCase);
         }
 
         private static bool IsWindowsInputOverlay(IntPtr hwnd, string className)
         {
-            if (className != "Windows.UI.Core.CoreWindow") return false;
+            if (className != "Windows.UI.Core.CoreWindow" && className != "Shell_InputSwitchDismissOverlay") return false;
             uint pid;
             GetWindowThreadProcessId(hwnd, out pid);
             if (pid == 0) return false;
@@ -515,6 +520,33 @@ namespace CodexTray
                     IsWindowsInputOverlay(className, image.ToString(), Environment.GetFolderPath(Environment.SpecialFolder.Windows));
             }
             finally { CloseHandle(process); }
+        }
+
+        internal static bool IsShellInputDismissOwner(uint rootPid, uint taskbarPid, bool sameMonitor)
+        {
+            return sameMonitor && rootPid != 0 && rootPid == taskbarPid;
+        }
+
+        private static bool IsShellInputDismissOverlay(IntPtr root, IntPtr monitor, IntPtr taskbar)
+        {
+            if (root == IntPtr.Zero) return false;
+            StringBuilder cls = new StringBuilder(64);
+            GetClassName(root, cls, cls.Capacity);
+            if (cls.ToString() != "Shell_InputSwitchDismissOverlay") return false;
+            uint rootPid, taskbarPid;
+            GetWindowThreadProcessId(root, out rootPid);
+            GetWindowThreadProcessId(taskbar, out taskbarPid);
+            return IsShellInputDismissOwner(rootPid, taskbarPid,
+                MonitorFromWindow(root, MONITOR_DEFAULTTOPRIMARY) == monitor) &&
+                IsWindowsInputOverlay(root, cls.ToString());
+        }
+
+        internal static bool? ShellInputDismissHiddenOverride(bool prevHidden,
+            bool hitL, bool overlayL, bool hitM, bool overlayM, bool hitR, bool overlayR)
+        {
+            if (!(overlayL || overlayM || overlayR)) return null;
+            if (!(hitL || overlayL) || !(hitM || overlayM) || !(hitR || overlayR)) return null;
+            return prevHidden;
         }
 
         private static bool IsDesktopOnlyClass(string clsName)
@@ -572,6 +604,15 @@ namespace CodexTray
             bool hitL = IsPointOnTaskbar(xL, midY, taskbarHwnd, myPid, out rootL);
             bool hitM = IsPointOnTaskbar(xM, midY, taskbarHwnd, myPid, out rootM);
             bool hitR = IsPointOnTaskbar(xR, midY, taskbarHwnd, myPid, out rootR);
+            // Explorer may place a transparent monitor-sized dismiss overlay over the taskbar
+            // while focus stays with the previously active app. Check sampled roots, not focus.
+            bool overlayL = !hitL && IsShellInputDismissOverlay(rootL, hMon, taskbarHwnd);
+            bool overlayM = !hitM && (rootM == rootL ? overlayL : IsShellInputDismissOverlay(rootM, hMon, taskbarHwnd));
+            bool overlayR = !hitR && (rootR == rootL ? overlayL : rootR == rootM ? overlayM : IsShellInputDismissOverlay(rootR, hMon, taskbarHwnd));
+            bool? shellHidden = ShellInputDismissHiddenOverride(prevHidden,
+                hitL, overlayL, hitM, overlayM, hitR, overlayR);
+            if (shellHidden.HasValue) return shellHidden.Value;
+
             IntPtr fg = GetForegroundWindow();
             _clsBuf.Length = 0;
             if (fg != IntPtr.Zero) GetClassName(fg, _clsBuf, _clsBuf.Capacity);
