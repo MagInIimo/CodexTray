@@ -265,6 +265,15 @@ namespace CodexTray
             Check(!DraftTransport.IsKnownEmptyLabel("Работайте с Codex теперь") && !DraftTransport.IsKnownEmptyLabel("Work with Codex!"),"Placeholder prefixes or arbitrary text never blank");
             Check(DraftTransport.IsEmptyStructure(1,true,"ProseMirror-trailingBreak",true),"Exact single trailing break structural proof");
             Check(!DraftTransport.IsEmptyStructure(2,true,"ProseMirror-trailingBreak",true) && !DraftTransport.IsEmptyStructure(1,true,"ProseMirror-trailingBreak-preview",true) && !DraftTransport.IsEmptyStructure(1,false,"ProseMirror-trailingBreak",true) && !DraftTransport.IsEmptyStructure(1,true,"ProseMirror-trailingBreak",false),"Missing/extra/nontext/foreign child cannot prove blank");
+            const string splitFrame = "Frame-HWLnAH text-size-chat overflow-y-auto RichTextInput-j_tVa5 composer-NYb0tQ vertical-scroll-fade-mask scrollbar-on-hover";
+            Check(DraftTransport.IsSplitComposerScope(splitFrame,"contents","thread-scroll-container"),"Current split composer frame exact bounded scope");
+            Check(DraftTransport.IsSplitComposerScope(splitFrame.Replace("j_tVa5","newhash").Replace("NYb0tQ","newhash"),"contents","thread-pane"),"CSS hash changes cannot break known scope tokens");
+            Check(!DraftTransport.IsSplitComposerScope(splitFrame,"contents unrelated","thread-scroll-container"),"Unrecognized scope class fails closed");
+            Check(!DraftTransport.IsSplitComposerScope(splitFrame,"contents","transcript"),"Split frame cannot search unrelated pane");
+            Check(!DraftTransport.IsSplitComposerScope(splitFrame.Replace("composer-NYb0tQ","composer-"),"contents","thread-scroll-container"),"Empty class suffix never qualifies");
+            Check(!DraftTransport.IsSplitComposerScope(splitFrame.Replace("RichTextInput-j_tVa5","notRichTextInput-j_tVa5"),"contents","thread-scroll-container"),"Partial token never qualifies");
+            Check(!DraftTransport.IsSplitComposerScope(splitFrame.Replace("vertical-scroll-fade-mask","unknown"),"contents","thread-scroll-container"),"Missing structural marker fails closed");
+            Check(!DraftTransport.IsSplitComposerScope(null,"contents","thread-scroll-container"),"Null frame fails closed");
             const string directGlyph="icon-xs inline-flex items-center justify-center align-middle text-codex-description";
             const string nestedGlyph="icon-leading text-default";
             Check(DraftTransport.IsKnownToolbarGlyph(directGlyph,true,false,true) && DraftTransport.IsKnownToolbarGlyph(nestedGlyph,false,true,true),"Only proven small composer toolbar glyphs are excluded from attachment guard");

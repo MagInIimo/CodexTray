@@ -566,6 +566,69 @@ namespace CodexTray
             return false;
         }
 
+        // The current desktop embeds the editor in a dedicated scroll frame, with
+        // the primary action a direct sibling of that frame in a display:contents
+        // group. Only accept this exact bounded topology, never search the transcript.
+        internal static bool IsSplitComposerScope(string frameClass, string scopeClass, string paneClass)
+        {
+            return string.Equals(scopeClass, "contents", StringComparison.Ordinal) &&
+                IsThreadPaneClass(paneClass) &&
+                HasClassToken(frameClass, "text-size-chat") &&
+                HasClassToken(frameClass, "overflow-y-auto") &&
+                HasClassToken(frameClass, "vertical-scroll-fade-mask") &&
+                HasClassToken(frameClass, "scrollbar-on-hover") &&
+                HasClassPrefixToken(frameClass, "RichTextInput-") &&
+                HasClassPrefixToken(frameClass, "composer-");
+        }
+
+        private static bool HasClassPrefixToken(string classes, string prefix)
+        {
+            if (string.IsNullOrEmpty(classes)) return false;
+            foreach (string part in classes.Split((char[])null, StringSplitOptions.RemoveEmptyEntries))
+                if (part.Length > prefix.Length && part.StartsWith(prefix, StringComparison.Ordinal)) return true;
+            return false;
+        }
+
+        private static int CountPrimary(AutomationElement group, out AutomationElement primary)
+        {
+            primary = null;
+            int count = 0;
+            var buttons = group.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
+            foreach (AutomationElement b in buttons)
+                if (IsPrimary(b)) { count++; primary = b; }
+            return count;
+        }
+
+        // Read-only structural probe. Other route, title, action, draft, quota and
+        // receipt checks remain at their original call sites and are not bypassed.
+        internal static bool TryGetComposerScope(AutomationElement edit, out AutomationElement group, out AutomationElement primary, out bool split)
+        {
+            primary = null; group = null; split = false;
+            if (edit == null || !InThreadPane(edit)) return false;
+            var walker = TreeWalker.ControlViewWalker;
+            var inner = walker.GetParent(edit);
+            if (inner == null || inner.Current.ControlType != ControlType.Group) return false;
+            int count = CountPrimary(inner, out primary);
+            if (count != 0)
+            {
+                if (count != 1 || primary == null || !Same(walker.GetParent(primary), inner)) return false;
+                group = inner; return true;
+            }
+            var scope = walker.GetParent(inner);
+            if (scope == null || scope.Current.ControlType != ControlType.Group) return false;
+            var pane = walker.GetParent(scope);
+            if (pane == null || pane.Current.ControlType != ControlType.Group ||
+                !IsSplitComposerScope(inner.Current.ClassName, scope.Current.ClassName, pane.Current.ClassName)) return false;
+            var edits = scope.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit));
+            int visibleEditors = 0;
+            foreach (AutomationElement candidate in edits)
+                if (!candidate.Current.IsOffscreen && candidate.Current.IsEnabled && HasClassToken(candidate.Current.ClassName, "ProseMirror"))
+                { if (!Same(candidate, edit)) return false; visibleEditors++; }
+            if (visibleEditors != 1 || CountPrimary(scope, out primary) != 1 || primary == null ||
+                !Same(walker.GetParent(primary), scope)) return false;
+            group = scope; split = true; return true;
+        }
+
         private static DraftState Composer(DraftTarget target, bool storedDraft, out AutomationElement button)
         {
             button = null;
@@ -586,15 +649,10 @@ namespace CodexTray
                 if (!TitleInHeader(edit, target.Title) && !ActiveSidebarTitle(target.Window, target.Title)) return DraftState.Unknown;
                 target.FailureReason = Loc.T("Кнопка отправки не найдена однозначно", "Send button is not unique", "Кнопку надсилання не знайдено однозначно");
 
-                var walker = TreeWalker.ControlViewWalker;
-                var group = walker.GetParent(edit);
-                if (group == null || group.Current.ControlType != ControlType.Group) return DraftState.Unknown;
-                var buttons = group.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
-                AutomationElement primary = null;
-                int primaryCount = 0;
-                foreach (AutomationElement e in buttons)
-                    if (IsPrimary(e)) { primaryCount++; primary = e; }
-                if (primaryCount != 1 || primary == null || !Same(walker.GetParent(primary), group)) return DraftState.Unknown;
+                AutomationElement group, primary;
+                bool split;
+                if (!TryGetComposerScope(edit, out group, out primary, out split)) return DraftState.Unknown;
+                const int primaryCount = 1; // unique and directly owned by the verified composer scope
                 ComposerAction action = PrimaryAction(primary.Current.Name);
                 bool enabled = primary.Current.IsEnabled;
                 object invoke;

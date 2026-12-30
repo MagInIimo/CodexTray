@@ -2,6 +2,10 @@
 
 All notable changes to **CodexTray** from `v1.0.0` onward. Downloads are available on the [releases page](https://github.com/MagInIimo/CodexTray/releases).
 
+## v2.1.6
+
+- Support the updated desktop composer layout with a separate editor frame and sibling primary action. Keep exact chat, unique editor, action, attachment, quota and receipt safeguards; never send an ambiguous draft.
+
 ## v2.1.5
 
 - Center button text and icons without the previous one-DIP upward offset; button dimensions and existing hover actions remain unchanged.
