@@ -69,6 +69,7 @@ namespace CodexTray
         public event Action SettingsChanged;
         public event Action LanguageChanged;
         public event Action SupportRequested;
+        public event Action ExportDiagnosticsRequested;
         public event Action SelectCodexFolderRequested;
         public event Action ColorDialogRequested;
         public event Action ContinueNowRequested;
@@ -585,6 +586,14 @@ namespace CodexTray
             MenuItem supItem = MakeMenuItem(Loc.T("Поддержать проект", "Support project"), false, false, _palette);
             supItem.Click += delegate { if (SupportRequested != null) Dispatcher.BeginInvoke(SupportRequested); };
             menu.Items.Add(supItem);
+            MenuItem diagnosticsItem = MakeMenuItem(Loc.T("Выгрузить логи…", "Export diagnostic logs…", "Вивантажити журнали…"), false, false, _palette);
+            diagnosticsItem.IsEnabled = !_config.MemoryOnly;
+            diagnosticsItem.Click += delegate {
+                if (_config.MemoryOnly) return;
+                CloseOpenMenu();
+                if (ExportDiagnosticsRequested != null) Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, ExportDiagnosticsRequested);
+            };
+            menu.Items.Add(diagnosticsItem);
 
             menu.Items.Add(MakeSeparator(_palette));
 

@@ -86,3 +86,7 @@ CodexTray is free and open-source. If it helps you, the optional [donation page]
 ---
 
 [MIT License](LICENSE) © 2026 MagInIimo.
+
+## Diagnostic export
+
+If auto-continuation does not work, right-click the widget and choose **Export diagnostic logs…**. Save the text file, review it and share it manually with the maintainer. The report includes bounded event codes, phase timings and the current quota/selection/profile metadata (unknown values stay unknown), but no message content, chat titles, account identifiers, tokens or full local paths. Nothing is uploaded automatically.

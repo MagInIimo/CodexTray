@@ -28,6 +28,10 @@ jobs:
             throw "dist\CodexTray.exe was not generated"
           }
 
+      - name: Run diagnostic privacy regression tests
+        shell: pwsh
+        run: .\tests\run-diagnostics.ps1
+
       - name: Compute SHA-256 and print summary
         shell: pwsh
         run: |

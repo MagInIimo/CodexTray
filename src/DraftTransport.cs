@@ -26,6 +26,7 @@ namespace CodexTray
         internal bool HasInputStamp;
         internal string Title;
         internal string FailureReason;
+        internal string DiagnosticReason;
         internal bool WaitingForComposer;
         internal bool RequiresRouteTransition;
         internal bool RouteTransitionProven;
@@ -633,10 +634,12 @@ namespace CodexTray
         {
             button = null;
             target.WaitingForComposer = false;
+            target.DiagnosticReason="WindowNotVerified";
             target.FailureReason = Loc.T("Окно Codex не подтверждено", "Codex window is not verified", "Вікно Codex не підтверджено");
             if (!HasSingleAppWindow(target.Window)) return DraftState.Unknown;
             try
             {
+                target.DiagnosticReason="ComposerNotUnique";
                 target.FailureReason = Loc.T("Редактор сообщения не найден однозначно", "Message composer is not unique", "Редактор повідомлення не знайдено однозначно");
                 var win = AutomationElement.FromHandle(target.Window);
                 var edits = win.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit));
@@ -645,8 +648,10 @@ namespace CodexTray
                     if (!e.Current.IsOffscreen && e.Current.IsEnabled && HasClassToken(e.Current.ClassName, "ProseMirror"))
                     { if (edit != null) return DraftState.Unknown; edit = e; }
                 if (edit == null || !InThreadPane(edit)) return DraftState.Unknown;
+                target.DiagnosticReason="ActiveChatNotVerified";
                 target.FailureReason = Loc.T("Активный чат не подтверждён интерфейсом", "Active chat is not verified by the interface", "Активний чат не підтверджено інтерфейсом");
                 if (!TitleInHeader(edit, target.Title) && !ActiveSidebarTitle(target.Window, target.Title)) return DraftState.Unknown;
+                target.DiagnosticReason="SendActionNotUnique";
                 target.FailureReason = Loc.T("Кнопка отправки не найдена однозначно", "Send button is not unique", "Кнопку надсилання не знайдено однозначно");
 
                 AutomationElement group, primary;
@@ -676,9 +681,10 @@ namespace CodexTray
                     boundedTextBlank, verifiedValueBlank, structuralBlank, unknownAttachment, progress, out waiting);
                 target.WaitingForComposer = waiting;
                 if (state == DraftState.Occupied) button = primary; // only actual enabled Send, never voice
-                if (state != DraftState.Unknown) { target.FailureReason = null; return state; }
+                if (state != DraftState.Unknown) { target.DiagnosticReason="Verified"; target.FailureReason = null; return state; }
                 if (waiting)
                 {
+                    target.DiagnosticReason=progress?"ComposerBusy":storedDraft||unknownAttachment?"DraftOrAttachmentNotReady":"ComposerNotVerified";
                     if (progress) target.FailureReason = Loc.T("Редактор ещё выполняет операцию; ожидаем готовность отправки", "Composer has an operation in progress; waiting for Send readiness", "Редактор ще виконує операцію; очікуємо готовність надсилання");
                     else if (storedDraft || unknownAttachment) target.FailureReason = Loc.T("Черновик или вложение пока не готово к отправке", "Draft or attachment is not ready to send yet", "Чернетка або вкладення ще не готові до надсилання");
                     else target.FailureReason = Loc.T("Пустой редактор или готовая отправка пока не подтверждены", "Empty composer or ready Send is not verified yet", "Порожній редактор або готове надсилання ще не підтверджено");
@@ -695,38 +701,38 @@ namespace CodexTray
             routeMatches = false; storedDraft = true;
             if (target.DatabaseIdentity!=null && !string.Equals(target.DatabaseIdentity,PhysicalDatabaseIdentity(target.Database),StringComparison.OrdinalIgnoreCase))
             {
-                target.FailureReason=Loc.T("Файл состояния Codex изменился [D09]","Codex state file changed [D09]","Файл стану Codex змінився [D09]");
+                target.DiagnosticReason="D09"; target.FailureReason=Loc.T("Файл состояния Codex изменился [D09]","Codex state file changed [D09]","Файл стану Codex змінився [D09]");
                 return false;
             }
             if (!File.Exists(target.Database))
             {
-                target.FailureReason=Loc.T("База состояния Codex не найдена [D02]","Codex state database not found [D02]","Базу стану Codex не знайдено [D02]");
+                target.DiagnosticReason="D02"; target.FailureReason=Loc.T("База состояния Codex не найдена [D02]","Codex state database not found [D02]","Базу стану Codex не знайдено [D02]");
                 return false;
             }
             try
             {
-                target.FailureReason=Loc.T("Не удалось открыть базу состояния Codex [D03]","Could not open Codex state database [D03]","Не вдалося відкрити базу стану Codex [D03]");
+                target.DiagnosticReason="D03"; target.FailureReason=Loc.T("Не удалось открыть базу состояния Codex [D03]","Could not open Codex state database [D03]","Не вдалося відкрити базу стану Codex [D03]");
                 using (var db = new ReadDatabase(target.Database))
                 {
-                    target.FailureReason=Loc.T("Владелец текущего окна Codex не подтверждён [D04]","Current Codex window owner not verified [D04]","Власника поточного вікна Codex не підтверджено [D04]");
+                    target.DiagnosticReason="D04"; target.FailureReason=Loc.T("Владелец текущего окна Codex не подтверждён [D04]","Current Codex window owner not verified [D04]","Власника поточного вікна Codex не підтверджено [D04]");
                     string owner = Serializer().DeserializeObject(db.Query("SELECT value FROM settings WHERE scope='global' AND key='electron-renderer-content-owner' LIMIT 2") ?? "null") as string;
                     if (owner == null || owner.Length != 64) return false;
                     foreach (char ch in owner) if (!Uri.IsHexDigit(ch)) return false;
                     string scope = Scope(owner);
-                    target.FailureReason=Loc.T("Идентификатор выбранного чата не подтверждён [D05]","Selected chat identity not verified [D05]","Ідентифікатор вибраного чату не підтверджено [D05]");
+                    target.DiagnosticReason="D05"; target.FailureReason=Loc.T("Идентификатор выбранного чата не подтверждён [D05]","Selected chat identity not verified [D05]","Ідентифікатор вибраного чату не підтверджено [D05]");
                     string mapping = db.Query("SELECT value FROM settings WHERE scope=?1 AND key=?2 LIMIT 2", scope, "thread-client-id-v1:local%3A" + target.ThreadId);
                     string alias = Serializer().DeserializeObject(mapping ?? "null") as string;
                     if (mapping != null && !IsThreadAlias(alias, target.ThreadId)) return false;
                     if (mapping != null && db.Query("SELECT count(*) FROM settings WHERE scope=?1 AND key LIKE 'thread-client-id-v1:local%' AND value=?2", scope, mapping) != "1") return false;
                     if (!initialize && (!string.Equals(owner, target.Owner, StringComparison.Ordinal) || !string.Equals(alias, target.Alias, StringComparison.Ordinal))) return false;
                     target.Owner = owner; target.Alias = alias;
-                    target.FailureReason=Loc.T("Маршрут рабочего чата не найден [D06]","Desktop chat route not found [D06]","Маршрут робочого чату не знайдено [D06]");
+                    target.DiagnosticReason="D06"; target.FailureReason=Loc.T("Маршрут рабочего чата не найден [D06]","Desktop chat route not found [D06]","Маршрут робочого чату не знайдено [D06]");
                     string route = db.Query("SELECT value FROM settings WHERE scope=?1 AND key='desktop-last-route-v1' LIMIT 2", scope);
                     if (Route(route) == null) return false;
                     routeMatches = RouteMatches(route, target.ThreadId, alias);
                     // Project metadata only: do not retrieve prompt documents, attachment names or content.
                     const string keys = " AND key IN ('composer-prompt-drafts-v1','composer-prompt-drafts-v2','composer-retained-documents-v1')";
-                    target.FailureReason=Loc.T("Метаданные черновика не подтверждены [D07]","Draft metadata not verified [D07]","Метадані чернетки не підтверджено [D07]");
+                    target.DiagnosticReason="D07"; target.FailureReason=Loc.T("Метаданные черновика не подтверждены [D07]","Draft metadata not verified [D07]","Метадані чернетки не підтверджено [D07]");
                     try
                     {
                         string malformed = db.Query("SELECT count(*) FROM settings WHERE (scope='atom' OR scope=?1)" + keys + " AND CASE WHEN json_valid(value) THEN json_type(value)<>'object' ELSE 1 END", scope);
@@ -829,13 +835,13 @@ namespace CodexTray
 
         internal static DraftTarget Probe(ThreadInfo ti, Action<string> log, bool manual = false, IEnumerable<string> knownHomes = null,DispatchTiming timing=null)
         {
-            var target = new DraftTarget { State = DraftState.Unknown, FailureReason = Loc.T("Неверный или неподдерживаемый чат", "Invalid or unsupported chat", "Неправильний або непідтримуваний чат") };
+            var target = new DraftTarget { State = DraftState.Unknown, DiagnosticReason="InvalidChat", FailureReason = Loc.T("Неверный или неподдерживаемый чат", "Invalid or unsupported chat", "Неправильний або непідтримуваний чат") };
             Guid id;
             if (ti == null || !Guid.TryParseExact(ti.Id, "D", out id) || string.IsNullOrEmpty(ti.FilePath)) return target;
             try
             {
                 if (!ResolveSelectedDatabase(ti,knownHomes,target))
-                { target.FailureReason=Loc.T("В найденной папке чата не подтверждена база состояния Codex [D01]","Chat home has no verified Codex state database [D01]","У знайденій папці чату не підтверджено базу стану Codex [D01]"); return target; }
+                { target.DiagnosticReason="D01"; target.FailureReason=Loc.T("В найденной папке чата не подтверждена база состояния Codex [D01]","Chat home has no verified Codex state database [D01]","У знайденій папці чату не підтверджено базу стану Codex [D01]"); return target; }
                 target.ThreadId = id.ToString("D"); target.Title = ti.Title;
                 string suffix = " \u00b7 " + target.ThreadId.Substring(0, 8);
                 if (!string.IsNullOrEmpty(target.Title) && target.Title.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
@@ -845,14 +851,16 @@ namespace CodexTray
                 // route, current page and composer identity are checked again at submission.
                 target.HasInputStamp = TryInputStamp(out target.InputStamp);
                 bool routeMatches, storedDraft;
+                target.DiagnosticReason="ChatStateUnreadable";
                 target.FailureReason = Loc.T("Не удалось прочитать состояние рабочего чата", "Could not read the desktop chat state", "Не вдалося прочитати стан робочого чату");
                 if (!ReadState(target, out routeMatches, out storedDraft, true)) return target;
                 if (target.RequiresRouteTransition && routeMatches)
                 {
-                    target.FailureReason=Loc.T("Найдено несколько профилей Codex: выберите другой чат, затем повторите [D08]","Several Codex profiles found: open another chat, then retry [D08]","Знайдено кілька профілів Codex: відкрийте інший чат і повторіть [D08]");
+                    target.DiagnosticReason="D08"; target.FailureReason=Loc.T("Найдено несколько профилей Codex: выберите другой чат, затем повторите [D08]","Several Codex profiles found: open another chat, then retry [D08]","Знайдено кілька профілів Codex: відкрийте інший чат і повторіть [D08]");
                     return target;
                 }
                 target.PreviousWindow = Interop.GetForegroundWindow();
+                target.DiagnosticReason="WindowNotUnique";
                 target.FailureReason = Loc.T("Окно Codex не найдено однозначно", "Codex window is not unique", "Вікно Codex не знайдено однозначно");
                 bool ambiguous;
                 target.Window = UniqueWindow(out ambiguous);
@@ -868,6 +876,7 @@ namespace CodexTray
                 bool previousRouteMatches = routeMatches;
                 if (!routeMatches || !HasSingleAppWindow(target.Window))
                 {
+                    target.DiagnosticReason="ChatNotOpened";
                     target.FailureReason = Loc.T("Выбранный чат не открылся", "Selected chat did not open", "Вибраний чат не відкрився");
                     target.WindowTouched = true;
                     bool coldStart = target.Window == IntPtr.Zero;
@@ -892,6 +901,7 @@ namespace CodexTray
                     target.RouteTransitionProven = target.RouteChanged;
                 }
                 // Exact composer is verified twice below; no fixed wait on an already-open chat.
+                target.DiagnosticReason="RouteNotVerified";
                 target.FailureReason = Loc.T("Маршрут выбранного чата не подтверждён", "Selected chat route is not verified", "Маршрут вибраного чату не підтверджено");
                 if (!ReadState(target, out routeMatches, out storedDraft, false) || !routeMatches) return target;
                 if(timing!=null)timing.Mark(DispatchPhase.RouteVerified);
@@ -919,6 +929,7 @@ namespace CodexTray
                 if (target.Window == IntPtr.Zero || UniqueWindow() != target.Window) return target;
                 WindowPlacement beforeMaximize;
                 if (!TryPlacement(target.Window, out beforeMaximize)) return target;
+                target.DiagnosticReason="WindowNotActivated";
                 target.FailureReason = Loc.T("Не удалось активировать и развернуть Codex", "Could not activate and maximize Codex", "Не вдалося активувати й розгорнути Codex");
                 if (beforeMaximize.ShowCommand != 3 || !HasSingleAppWindow(target.Window))
                 {
@@ -951,6 +962,7 @@ namespace CodexTray
                     if (!ReadState(target, out routeMatches, out storedDraft, false) || !routeMatches || !HasSingleAppWindow(target.Window))
                     {
                         target.WaitingForComposer = false;
+                        target.DiagnosticReason="ChatChanged";
                         target.FailureReason = Loc.T("Выбранный чат изменился", "Selected chat changed", "Вибраний чат змінився");
                         return target;
                     }

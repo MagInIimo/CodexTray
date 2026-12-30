@@ -23,6 +23,7 @@ $csFiles = @(
     (Join-Path $src 'CodexMonitor.cs'),
     (Join-Path $src 'DaemonPackage.cs'),
     (Join-Path $src 'DispatchTiming.cs'),
+    (Join-Path $src 'DiagnosticExport.cs'),
     (Join-Path $src 'ChatUsage.cs'),
     (Join-Path $src 'DraftTransport.cs'),
     (Join-Path $src 'CodexPet.cs'),

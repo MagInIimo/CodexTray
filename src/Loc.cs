@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 
@@ -70,6 +70,12 @@ namespace CodexTray
         // Columns: Spanish, Brazilian Portuguese, German, French.
         private static readonly Dictionary<string, string[]> Extra = new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
+            { "Export diagnostic logs…", new string[] { "Exportar registros de diagnóstico…", "Exportar logs de diagnóstico…", "Diagnoseprotokolle exportieren…", "Exporter les journaux de diagnostic…" } },
+            { "Export CodexTray diagnostics", new string[] { "Exportar diagnóstico de CodexTray", "Exportar diagnóstico do CodexTray", "CodexTray-Diagnose exportieren", "Exporter le diagnostic de CodexTray" } },
+            { "Text log (*.txt)|*.txt", new string[] { "Registro de texto (*.txt)|*.txt", "Log de texto (*.txt)|*.txt", "Textprotokoll (*.txt)|*.txt", "Journal texte (*.txt)|*.txt" } },
+            { "Log saved locally. Nothing is sent automatically. Review it and share with the developer if you wish. It contains no messages or tokens.", new string[] { "Registro guardado localmente. Nada se envía automáticamente. Revísalo y, si quieres, compártelo con el desarrollador. No contiene mensajes ni tokens.", "Log salvo localmente. Nada é enviado automaticamente. Revise e compartilhe com o desenvolvedor se quiser. Não contém mensagens nem tokens.", "Protokoll lokal gespeichert. Nichts wird automatisch gesendet. Prüfen und bei Bedarf mit dem Entwickler teilen. Es enthält keine Nachrichten oder Tokens.", "Journal enregistré localement. Rien n’est envoyé automatiquement. Vérifiez-le et partagez-le avec le développeur si vous le souhaitez. Il ne contient aucun message ni jeton." } },
+            { "If possible, attach a screenshot of CodexTray and the error, hiding private information.", new string[] { "Si es posible, adjunta una captura de CodexTray y del error, ocultando información privada.", "Se possível, anexe uma captura do CodexTray e do erro, ocultando informações privadas.", "Wenn möglich, einen Screenshot von CodexTray und dem Fehler beifügen; private Daten ausblenden.", "Si possible, joignez une capture de CodexTray et de l’erreur en masquant les informations privées." } },
+            { "Could not save the log. Choose a new file name or a different folder.", new string[] { "No se pudo guardar el registro. Elige otro nombre de archivo o carpeta.", "Não foi possível salvar o log. Escolha outro nome de arquivo ou pasta.", "Protokoll konnte nicht gespeichert werden. Wählen Sie einen neuen Dateinamen oder anderen Ordner.", "Impossible d’enregistrer le journal. Choisissez un autre nom de fichier ou dossier." } },
             { "Image without a pet", new string[] { "Imagen sin mascota", "Imagem sem mascote", "Bild ohne Begleiter", "Image sans compagnon" } },
             { "Choose image…", new string[] { "Elegir imagen…", "Escolher imagem…", "Bild auswählen…", "Choisir une image…" } },
             { "Reset image", new string[] { "Restablecer imagen", "Redefinir imagem", "Bild zurücksetzen", "Réinitialiser l’image" } },

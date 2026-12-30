@@ -21,6 +21,8 @@ namespace CodexTray
         private readonly Stopwatch clock=Stopwatch.StartNew();
         private readonly List<string> stages=new List<string>();
         private bool eligible;
+        internal string DiagnosticTarget = "Unknown";
+        internal string Outcome = "Incomplete";
         internal void Mark(DispatchPhase phase)
         {
             if(phase==DispatchPhase.Eligible)eligible=true;
@@ -33,10 +35,15 @@ namespace CodexTray
         }
         public void Dispose()
         {
-            if(!eligible)return;
             try
             {
                 Mark(DispatchPhase.Done);
+                DiagnosticExport.Note("DISPATCH_RESULT", "target=" + DiagnosticTarget + " outcome=" + Outcome + " elapsedMs=" + clock.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture));
+            }
+            catch {}
+            if(!eligible)return;
+            try
+            {
                 var path=Path.Combine(Path.GetDirectoryName(AppConfig.GetConfigPath()),"dispatch-timing.log");
                 // This new log contains only enum phase names and elapsed milliseconds.
                 if(File.Exists(path)&&new FileInfo(path).Length>65536)File.WriteAllText(path,"");

@@ -2,6 +2,11 @@
 
 All notable changes to **CodexTray** from `v1.0.0` onward. Downloads are available on the [releases page](https://github.com/MagInIimo/CodexTray/releases).
 
+## v2.1.7
+
+- Add a localized **Export diagnostic logs** action to the tray context menu. Export bounded, privacy-safe diagnostics, selected-chat state and decision reasons, and dispatch phase timings; no conversation titles, messages, credentials, raw configuration, or local folder names. Nothing is uploaded automatically.
+- Record blocked and attempted continuation checks without changing the existing send safeguards.
+
 ## v2.1.6
 
 - Support the updated desktop composer layout with a separate editor frame and sibling primary action. Keep exact chat, unique editor, action, attachment, quota and receipt safeguards; never send an ambiguous draft.

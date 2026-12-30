@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Globalization;
 using System.Threading;
 using System.Windows;
 using System.Windows.Media;
@@ -386,6 +387,7 @@ namespace CodexTray
         public CodexTrayApp()
         {
             _config = AppConfig.Load();
+            DiagnosticExport.Note("APP_START", "version=2.1.7");
             Loc.SetLanguage(_config.Language);
             _myPid = (uint)Process.GetCurrentProcess().Id;
 
@@ -565,6 +567,7 @@ namespace CodexTray
             w.SettingsChanged += delegate { if (_popup.IsVisible) _popup.UpdateSnapshot(_lastSnapshot); PositionWidget(false); };
             w.LanguageChanged += OnLanguageChanged;
             w.SupportRequested += ShowSupport;
+            w.ExportDiagnosticsRequested += ShowExportDiagnostics;
             w.SelectCodexFolderRequested += ShowSelectCodexFolder;
             w.ColorDialogRequested += ShowColorDialog;
             w.ContinueNowRequested += delegate { TriggerManualSend(); };
@@ -581,6 +584,49 @@ namespace CodexTray
             _popup.RebuildForLanguage();
             PositionWidget(true);
             if (_popup.IsVisible) PositionPopup();
+        }
+
+        private void ShowExportDiagnostics()
+        {
+            if (_config.MemoryOnly || _shuttingDown || _folderPickerOpen || _popup.IsPromptEditorOpen) return;
+            _folderPickerOpen = true;
+            bool queued = false;
+            try
+            {
+                _widget.CloseOpenMenu();
+                ClosePopup();
+                var dlg = new Microsoft.Win32.SaveFileDialog {
+                    Title = Loc.T("Выгрузить диагностику CodexTray", "Export CodexTray diagnostics", "Вивантажити діагностику CodexTray"),
+                    Filter = Loc.T("Текстовый журнал (*.txt)|*.txt", "Text log (*.txt)|*.txt", "Текстовий журнал (*.txt)|*.txt"),
+                    DefaultExt = ".txt", AddExtension = true, OverwritePrompt = false,
+                    FileName = "CodexTray-diagnostics-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".txt"
+                };
+                if (dlg.ShowDialog(_widget) != true) return;
+                string snapshot = DiagnosticExport.Snapshot(_config, _lastSnapshot, _codexExe);
+                string target = dlg.FileName;
+                queued = ThreadPool.QueueUserWorkItem(delegate
+                {
+                    bool ok = false;
+                    try { DiagnosticExport.WriteReport(target, snapshot); ok = true; } catch { }
+                    if (!_shuttingDown) _widget.Dispatcher.BeginInvoke(new Action(delegate {
+                        try {
+                            if (_shuttingDown) return;
+                            MessageBox.Show(_widget, ok
+                            ? Loc.T("Журнал сохранён локально. Он никуда не отправляется автоматически. Проверьте его и при желании передайте разработчику. Никаких сообщений или токенов нет.",
+                                    "Log saved locally. Nothing is sent automatically. Review it and share with the developer if you wish. It contains no messages or tokens.",
+                                    "Журнал збережено локально. Нічого не надсилається автоматично. Перевірте його й за бажанням передайте розробнику. Звіт не містить повідомлень або токенів.") + "\n\n" + Loc.T("Если можете, приложите скрин CodexTray и ошибки, скрыв личные данные.", "If possible, attach a screenshot of CodexTray and the error, hiding private information.", "За можливості додайте знімок CodexTray і помилки, приховавши особисті дані.")
+                            : Loc.T("Не удалось сохранить журнал. Выберите новое имя файла или другую папку.", "Could not save the log. Choose a new file name or a different folder.", "Не вдалося зберегти журнал. Виберіть нове ім’я файлу або іншу папку."),
+                            "CodexTray", MessageBoxButton.OK, ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+                        } catch { } finally { _folderPickerOpen = false; if (!_shuttingDown) PositionWidget(true); }
+                    }));
+                });
+                if (!queued) throw new InvalidOperationException();
+            }
+            catch
+            {
+                if (!_shuttingDown) try { MessageBox.Show(_widget, Loc.T("Не удалось сохранить журнал. Выберите новое имя файла или другую папку.", "Could not save the log. Choose a new file name or a different folder.", "Не вдалося зберегти журнал. Виберіть нове ім’я файлу або іншу папку."), "CodexTray", MessageBoxButton.OK, MessageBoxImage.Warning); } catch { }
+            }
+            finally { if (!queued) { _folderPickerOpen = false; if (!_shuttingDown) PositionWidget(true); } }
         }
 
         private void ShowSupport()
@@ -697,7 +743,7 @@ namespace CodexTray
                     if (_shuttingDown) return;
                     _widget.Dispatcher.BeginInvoke(new Action(delegate { ApplyPollSnapshot(snap); }));
                 }
-                catch { }
+                catch { DiagnosticExport.Note("POLL_ERROR", "reason=PollException"); }
                 finally { Interlocked.Exchange(ref _pollingFlag, 0); }
             });
         }
@@ -868,17 +914,30 @@ namespace CodexTray
             _widget.UpdateSnapshot(snap);
             if (_popup.IsVisible) _popup.UpdateSnapshot(snap);
             CheckRunningBudgetStops(snap, now);
-            if (_sending) return;
+            if (_sending) { DiagnosticExport.Note("POLL_GATE", "gate=BatchInProgress"); return; }
 
             CheckDelayedReceipts(snap, now);
-            if (_folderPickerOpen || _popup.IsPromptEditorOpen || !_config.AutoEnabled || !CodexMonitor.CanDispatch(snap, _config.AllowCredits, now)) return;
+            string pollGate = _folderPickerOpen ? "DialogOpen" : _popup.IsPromptEditorOpen ? "PromptEditorOpen" :
+                !_config.AutoEnabled ? "AutoDisabled" : !CodexMonitor.CanDispatch(snap, _config.AllowCredits, now) ? "QuotaNotAuthorized" : "EvaluateTargets";
+            DiagnosticExport.Note("POLL_GATE", "gate=" + pollGate + " selected=" + (_config.SelectedThreadIds == null ? 0 : _config.SelectedThreadIds.Count));
+            if (pollGate != "EvaluateTargets") return;
             List<ThreadInfo> ready = new List<ThreadInfo>();
             foreach (ThreadInfo ti in snap.Threads)
             {
                 long? window = DueWindow(_config, ti, snap, now, _observedResetEpoch, _observedResetAtEpoch);
                 long retryAfter;
-                if (_transportRetryAfter.TryGetValue(ti.Id, out retryAfter) && now < retryAfter) continue;
-                if (window.HasValue && !AlreadyAttempted(Previous(ti.Id), window.Value, ti, IsContinuousRecipient(_config,ti))) ready.Add(ti);
+                bool backingOff = _transportRetryAfter.TryGetValue(ti.Id, out retryAfter) && now < retryAfter;
+                bool attempted = window.HasValue && AlreadyAttempted(Previous(ti.Id), window.Value, ti, IsContinuousRecipient(_config,ti));
+                if (_config.SelectedThreadIds != null && _config.SelectedThreadIds.Contains(ti.Id))
+                {
+                    string reason = backingOff ? "TransportBackoff" : ti.InProgress || ti.State == ThreadStateKind.Working ? "Working" :
+                        !IsAutoRecipient(_config,ti,snap) ? "RecipientNotEligible" : !window.HasValue ? "WindowNotDue" :
+                        attempted ? "AlreadyAttemptedOrPending" : "Ready";
+                    DiagnosticExport.Note("TARGET_GATE", "target=" + DiagnosticExport.TargetTag(ti.Id) + " state=" + ti.State +
+                        " limit=" + ti.HitLimit + " retry=" + (ti.RetryEpoch.HasValue ? ti.RetryEpoch.Value.ToString(CultureInfo.InvariantCulture) : "unknown") + " gate=" + reason);
+                }
+                if (backingOff) continue;
+                if (window.HasValue && !attempted) ready.Add(ti);
             }
             if (ready.Count > 0) TriggerBatchSend(ready, true);
         }
@@ -946,17 +1005,19 @@ namespace CodexTray
 
         private void TriggerManualSend()
         {
-            if (_sending || _popup.IsPromptEditorOpen) return;
+            if (_sending || _popup.IsPromptEditorOpen) { DiagnosticExport.Note("MANUAL_GATE", "gate=BusyOrEditing"); return; }
             List<ThreadInfo> targets = new List<ThreadInfo>();
             if (_config.SelectedThreadIds != null)
                 foreach (ThreadInfo ti in _lastSnapshot.Threads)
                     if (_config.SelectedThreadIds.Contains(ti.Id) && !ti.InProgress) targets.Add(ti);
             if (targets.Count == 0)
             {
+                DiagnosticExport.Note("MANUAL_GATE", "gate=NoIdleSelectedTarget");
                 _popup.SetLogLine(Loc.T("Выбери хотя бы один неработающий чат.", "Select at least one chat that is not running.",
                                         "Вибери хоча б один чат, у якому зараз не виконується завдання."));
                 return;
             }
+            DiagnosticExport.Note("MANUAL_GATE", "gate=Requested count=" + targets.Count);
             TriggerBatchSend(targets, false);
         }
 
@@ -976,6 +1037,7 @@ namespace CodexTray
             rec.PendingOffset = 0;
             rec.PendingPerChat = null;
             bool saved = _config.TrySave();
+            DiagnosticExport.Note("RECEIPT", "target=" + DiagnosticExport.TargetTag(ti.Id) + " saved=" + saved);
             if (_popup.IsVisible) _popup.UpdateSnapshot(_lastSnapshot);
             SetLog((saved
                 ? Loc.T("✔ Доставка подтверждена: ", "✔ Delivery confirmed: ", "✔ Доставку підтверджено: ")
@@ -1036,7 +1098,7 @@ namespace CodexTray
                     {
                         if (_shuttingDown) break;
                         try { DispatchOne(listed, automatic); }
-                        catch { SetLog(Loc.T("Не удалось проверить отправку: ", "Could not verify send: ",
+                        catch { DiagnosticExport.Note("DISPATCH_RESULT", "target=" + DiagnosticExport.TargetTag(listed.Id) + " result=Exception"); SetLog(Loc.T("Не удалось проверить отправку: ", "Could not verify send: ",
                                              "Не вдалося перевірити надсилання: ") + Short(listed.Title)); }
                         finally
                         {
@@ -1061,7 +1123,12 @@ namespace CodexTray
 
         private void DispatchOne(ThreadInfo ti, bool automatic)
         {
-            using(var timing=new DispatchTiming()) DispatchOne(ti,automatic,timing);
+            using(var timing=new DispatchTiming())
+            {
+                timing.DiagnosticTarget = DiagnosticExport.TargetTag(ti.Id);
+                DiagnosticExport.Note("DISPATCH_START", "target=" + timing.DiagnosticTarget + " automatic=" + automatic);
+                DispatchOne(ti,automatic,timing);
+            }
         }
 
         private void DispatchOne(ThreadInfo ti,bool automatic,DispatchTiming timing)
@@ -1070,8 +1137,8 @@ namespace CodexTray
             CodexSnapshot fresh = _monitor.Poll(_config, false);
             timing.Mark(DispatchPhase.Poll);
             ThreadInfo candidate = fresh.Threads.Find(delegate(ThreadInfo t) { return t.Id == ti.Id; });
-            if (candidate == null) return;
-            if (!CodexMonitor.RefreshSpendPermission(fresh, candidate)) { SetLog(CreditPauseText()); return; }
+            if (candidate == null) { timing.Outcome="TargetNotFound"; return; }
+            if (!CodexMonitor.RefreshSpendPermission(fresh, candidate)) { timing.Outcome="InitialQuotaUnavailable"; SetLog(CreditPauseText()); return; }
             timing.Mark(DispatchPhase.InitialQuota);
             bool eligible = false;
             _widget.Dispatcher.Invoke(new Action(delegate
@@ -1092,14 +1159,16 @@ namespace CodexTray
                 }
                 eligible = true;
             }));
-            if (!eligible) return;
+            if (!eligible) { timing.Outcome="InitialEligibilityDenied"; return; }
             timing.Mark(DispatchPhase.Eligible);
             SetLog(Loc.T("Проверяем выбранный чат…","Checking selected chat…","Перевіряємо вибраний чат…"));
             using (DraftTarget draft = DraftTransport.Probe(candidate, SetLog, !automatic, fresh.KnownCodexHomes,timing))
             {
                 timing.Mark(DispatchPhase.DraftProbeDone);
+                DiagnosticExport.Note("DRAFT_PROBE", "target=" + timing.DiagnosticTarget + " state=" + draft.State + " reason=" + (draft.DiagnosticReason ?? "Unknown") + " waiting=" + draft.WaitingForComposer);
                 if (draft.State == DraftState.Unknown)
                 {
+                    timing.Outcome="DraftNotVerified";
                     SetLog(Loc.T("Пауза: ", "Paused: ", "Пауза: ") +
                         (string.IsNullOrEmpty(draft.FailureReason) ? Loc.T("Проверка чата не завершена","Chat verification incomplete","Перевірку чату не завершено") : draft.FailureReason) +
                         " · " + Short(candidate.Title));
@@ -1159,18 +1228,20 @@ namespace CodexTray
                 },mayProvision,SetLog,timing);
                 if (ready==null)
                 {
+                    timing.Outcome="DaemonUnavailable";
+                    DiagnosticExport.Note("DAEMON_RESULT","target=" + timing.DiagnosticTarget + " result=Unavailable");
                     SetLog(Loc.T("Локальная служба Codex недоступна [Q01/Q03]","Local Codex daemon unavailable [Q01/Q03]","Локальна служба Codex недоступна [Q01/Q03]"));
                     return;
                 }
             }
-            if(!existing)timing.Mark(DispatchPhase.DaemonReady);
+            if(!existing) { timing.Mark(DispatchPhase.DaemonReady); DiagnosticExport.Note("DAEMON_RESULT","target=" + timing.DiagnosticTarget + " result=Ready"); }
             // The initial quota read is checked again immediately before the actual queue or
             // native Send. Avoid an unnecessary third app-server connection after opening.
             ThreadInfo before = _monitor.RefreshSingleThread(candidate);
-            if (before == null || before.InProgress || _shuttingDown) return;
-            if (automatic && !SameAutoTurnSnapshot(candidate,before)) return;
+            if (before == null || before.InProgress || _shuttingDown) { timing.Outcome="TargetChangedOrUnavailable"; return; }
+            if (automatic && !SameAutoTurnSnapshot(candidate,before)) { timing.Outcome="TurnChanged"; return; }
             long offset = GetReceiptOffset(candidate);
-            if (offset < 0) { SetLog(Loc.T("Нет журнала для проверки доставки: ", "Cannot verify receipt; no log: ",
+            if (offset < 0) { timing.Outcome="ReceiptLogUnavailable"; SetLog(Loc.T("Нет журнала для проверки доставки: ", "Cannot verify receipt; no log: ",
                                             "Немає журналу для перевірки доставки: ") + Short(candidate.Title)); return; }
             SentRecord reservation = null;
             SentRecord previousReservation = null;
@@ -1214,6 +1285,7 @@ namespace CodexTray
                 if (!existing && string.IsNullOrWhiteSpace(msg)) return;
                 if (!existing && !CodexMonitor.IsQueueMessageLengthValid(candidate, msg))
                 {
+                    timing.Outcome="MessageTooLong";
                     SetLog(Loc.T("Сообщение слишком длинное для команды Codex. Сократите текст или разбейте его на части; черновик сохранён.",
                                  "Message is too long for the Codex command. Shorten it or split it into parts; your draft is kept.",
                                  "Повідомлення задовге для команди Codex. Скоротіть текст або поділіть на частини; чернетку збережено."));
@@ -1225,6 +1297,7 @@ namespace CodexTray
                 _config.SentHistory[candidate.Id] = rec;
                 if (!_config.TrySave())
                 {
+                    timing.Outcome="ReservationSaveFailed";
                     if (old == null) _config.SentHistory.Remove(candidate.Id);
                     else _config.SentHistory[candidate.Id] = old;
                     SetLog(Loc.T("Отправка отменена: не удалось сохранить очередь.", "Send cancelled: could not save the queue.",
@@ -1234,7 +1307,7 @@ namespace CodexTray
                 reservation = rec;
                 previousReservation = old;
             }));
-            if (reservation == null) return;
+            if (reservation == null) { if(timing.Outcome=="Incomplete") timing.Outcome="ReservationDenied"; return; }
             timing.Mark(DispatchPhase.Reserved);
             SetLog(Loc.T("Проверяем квоту перед отправкой…","Checking quota before sending…","Перевіряємо квоту перед надсиланням…"));
             // The transport performs its readiness probe before invoking this callback. Serialize
@@ -1302,8 +1375,10 @@ namespace CodexTray
             QueueSubmission result = existing ? DraftTransport.TryInvoke(draft, invokeAuthorized, SetLog,timing)
                 : CodexMonitor.SendViaCli(ready.Exe,candidate,msg,SetLog,startAuthorized,ready);
             timing.Mark(DispatchPhase.TransportReturned);
+            DiagnosticExport.Note("DISPATCH_RESULT","target=" + timing.DiagnosticTarget + " transport=" + result);
             if (result == QueueSubmission.NotSubmitted)
             {
+                timing.Outcome="NotSubmitted";
                 if (!_shuttingDown) _widget.Dispatcher.Invoke(new Action(delegate
                 {
                     RestoreUnsubmittedReservation(_config, candidate.Id, reservation, previousReservation);
@@ -1320,12 +1395,14 @@ namespace CodexTray
                 if (HasReceipt(candidate, reservation))
                 {
                     timing.Mark(DispatchPhase.Receipt);
+                    timing.Outcome="Confirmed";
                     _widget.Dispatcher.Invoke(new Action(delegate { ConfirmReceipt(candidate, reservation); }));
                     return;
                 }
                 if (!submitted) break;
                 Thread.Sleep(650);
             } while (CodexMonitor.NowEpoch() <= deadline);
+            timing.Outcome="ReceiptUnconfirmed";
             SetLog(Loc.T("Нет подтверждения; автоматического повтора не будет: ","No receipt; will not automatically retry: ","Немає підтвердження; автоматичного повтору не буде: ") + Short(candidate.Title));
         }
 

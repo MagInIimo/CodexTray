@@ -86,3 +86,7 @@ CodexTray es gratuito y de código abierto. La [página de donaciones](DONATE.md
 ---
 
 [MIT License](LICENSE) © 2026 MagInIimo.
+
+## Exportar diagnóstico
+
+Haz clic derecho en el widget y elige **Exportar registros de diagnóstico…**. Guarda y revisa el archivo de texto antes de compartirlo con el desarrollador. No incluye mensajes, títulos de chats, identificadores de cuenta, tokens ni rutas completas. No se carga automáticamente.
