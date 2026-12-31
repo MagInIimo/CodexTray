@@ -380,6 +380,19 @@ namespace CodexTray
         {
             long original=now+900,newWindow=now+18000;
             Check(CodexMonitor.IsLiveReset(original,100,newWindow,2,now),"Fresh backend rollover may occur before previously advertised clock");
+            var before=new CodexSnapshot{ActiveCodexHome=@"E:\Codex",QuotaObservedEpoch=now-20,OrdinaryUsageAllowed=false,LivePrimaryUsed=100,LivePrimaryReset=original,LiveSecondaryUsed=16,LiveSecondaryReset=now+86400};
+            var failure=new CodexSnapshot{ActiveCodexHome=before.ActiveCodexHome};
+            var baseline=CodexMonitor.KeepResetBaseline(null,before,now);
+            Check(baseline==before,"Remember complete live E drive observation for reset evidence");
+            Check(CodexMonitor.KeepResetBaseline(baseline,failure,now)==before,"Transient failed stdio read preserves prior reset evidence");
+            Check(!CodexMonitor.CanDispatch(failure,false,now),"Prior reset baseline cannot supply current dispatch permission");
+            var after=Snapshot(now);after.ActiveCodexHome=before.ActiveCodexHome;after.LivePrimaryUsed=2;after.LivePrimaryReset=newWindow;after.LiveSecondaryUsed=16;after.LiveSecondaryReset=before.LiveSecondaryReset;
+            Check(CodexMonitor.IsLiveReset(baseline.LivePrimaryReset,baseline.LivePrimaryUsed,after.LivePrimaryReset,after.LivePrimaryUsed,now),"Rollover still detectable after failed read");
+            Check(CodexMonitor.KeepResetBaseline(baseline,after,now)==after,"Fresh complete sample replaces prior baseline");
+            Check(CodexMonitor.KeepResetBaseline(baseline,failure,now+101)==null,"Expired baseline cannot prove later rollover");
+            failure.ActiveCodexHome=@"C:\Codex";
+            Check(CodexMonitor.KeepResetBaseline(baseline,failure,now)==null,"Profile change discards reset baseline");
+
             Check(!CodexMonitor.IsLiveReset(original,100,original,2,now),"Usage counter drop alone is not window rollover");
             Check(!CodexMonitor.IsLiveReset(original,80,newWindow,80,now),"New clock alone without usage reset is insufficient");
             Check(!CodexMonitor.IsLiveReset(original,80,newWindow,null,now),"Missing live usage cannot establish reset");

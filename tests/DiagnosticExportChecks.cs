@@ -22,6 +22,17 @@ namespace CodexTray {
             cfg.SetCommonMessage(secret+" prompt");cfg.SelectedThreadIds.Add(secret+"-thread");cfg.SelectedThreadIds.Add(secret+"-missing-target");
             var snap=new CodexSnapshot{PlanType=secret,ActiveCodexHome=@"C:\PRIVATE_CANARY_4159\profile",EmptyReason=secret,CreditBalance=9876543.21m,QuotaObservedEpoch=1760000000,LivePrimaryUsed=22.5,LiveSecondaryUsed=null,KnownCodexHomes=new List<string>{secret}};
             snap.Threads.Add(new ThreadInfo{Id=cfg.SelectedThreadIds[0],Title=secret,Project=secret,FilePath=secret,ErrorMessage=secret,State=ThreadStateKind.ReadyAfterLimit,RetryEpoch=1760000123,HitLimit=true});
+            long now=1798646763;
+            var blocked=new CodexSnapshot{QuotaObservedEpoch=now-8,OrdinaryUsageAllowed=false,LivePrimaryUsed=100,LiveSecondaryUsed=16,LivePrimaryReset=1798649994};
+            Check(DiagnosticExport.QuotaGate(blocked,false,now)=="PrimaryExhausted","reported primary quota blocks dispatch");
+            Check(!CodexMonitor.CanDispatch(blocked,false,now),"no dispatch before reset");
+            Check(DiagnosticExport.QuotaGate(blocked,false,now+3232)=="MissingOrStale","elapsed reset not authorization");
+            blocked.QuotaObservedEpoch=now+3232;blocked.OrdinaryUsageAllowed=true;blocked.LivePrimaryUsed=0;
+            Check(DiagnosticExport.QuotaGate(blocked,false,now+3232)=="Authorized","verified reset");
+            blocked.WorkspaceSpendBlocked=true;
+            Check(DiagnosticExport.QuotaGate(blocked,false,now+3232)=="WorkspaceBlocked","workspace policy takes priority");
+            blocked.WorkspaceSpendBlocked=false;blocked.OrdinaryUsageAllowed=false;blocked.LiveSecondaryUsed=100;
+            Check(DiagnosticExport.QuotaGate(blocked,false,now+3232)=="WeeklyExhausted","weekly exhaustion");
             File.WriteAllText(timing,"2026-12-30T15:00:00Z Poll=0 Eligible=8 Done=98\r\n"+
                 "2026-12-30T15:00:00Z Poll=7 Eligible=8 "+secret+"=9 Done=10\r\n"+
                 "2026-12-30T15:00:00Z Poll=7 Eligible=8 Done=0\r\n"+
@@ -41,7 +52,7 @@ namespace CodexTray {
             DiagnosticExport.FlushTestEvents();
             string snapshot=DiagnosticExport.Snapshot(cfg,snap,@"E:\PRIVATE_CANARY_4159\bin\codex.exe");
             Not(snapshot,secret);Not(snapshot,"9876543"); Has(snapshot,"ConfiguredHomeDrive=E:");Has(snapshot,"CLI_drive=E:");Has(snapshot,"ActiveHomeDrive=C:");Has(snapshot,"KnownHomeCount=1");Has(snapshot,"Language=pt-br");
-            Has(snapshot,"Observed5hUsedPct=22.5");Has(snapshot,"ObservedWeeklyUsedPct=unknown");Has(snapshot,"retry=1760000123");Has(snapshot,"NotInSample");Has(snapshot,"T1 state=ReadyAfterLimit");Has(snapshot,"ObservationReason=unknown");
+            Has(snapshot,"Observed5hUsedPct=22.5");Has(snapshot,"ObservedWeeklyUsedPct=unknown");Has(snapshot,"retry=1760000123");Has(snapshot,"NotInSample");Has(snapshot,"T1 state=ReadyAfterLimit");Has(snapshot,"ObservationReason=unknown");Has(snapshot,"DispatchQuotaGate=MissingOrStale");Has(snapshot,"PrimaryResetEpoch=unknown");
             DiagnosticExport.WriteReport(output,snapshot);string report=File.ReadAllText(output), log=File.ReadAllText(journal);
             foreach(string s in new[]{report,log}){Not(s,secret);Not(s,"9876543");Not(s,"T9999");Not(s,"MALFORMED");Has(s,"gate=AutoDisabled");Has(s,"target=T1");Has(s,"reason=D01");Has(s,"outcome=ReceiptUnconfirmed");
                 Check(Occurs(s,"gate=EvaluateTargets")==1,"gate dedup");}

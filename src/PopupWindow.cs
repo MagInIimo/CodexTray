@@ -2311,8 +2311,10 @@ namespace CodexTray
                     SentRecord prior;
                     if (due.HasValue && _config.SentHistory != null && _config.SentHistory.TryGetValue(tid,out prior) && CodexTrayApp.AlreadyAttempted(prior,due.Value,ti))
                     { dotCol = _palette.MutedText; subCol = dotCol; stText = Loc.T("уже отправлено в этом окне", "already sent for this window", "уже надіслано в цьому вікні"); }
-                    else
+                    else if(due.HasValue)
                     { dotCol = Color.FromRgb(0x34,0xD3,0x99); subCol = dotCol; stText = Loc.T("готов к отправке", "Ready to send", "готовий до надсилання"); }
+                    else
+                    { dotCol = Color.FromRgb(0xFB,0xBF,0x24); subCol = dotCol; stText = GetResetPreviewStatus(ti); }
                 }
                 else if (ti.State == ThreadStateKind.ReadyAfterLimit)
                 { dotCol = Color.FromRgb(0xFB,0xBF,0x24); subCol = dotCol; stText = Loc.T("пауза: проверка квоты и кредитов", "paused: quota and credit check", "пауза: перевірка квоти й кредитів"); }

@@ -1317,6 +1317,8 @@ namespace CodexTray
         }
 
         private CodexSnapshot _cachedSpend;
+        // Prior live observation is evidence for reset detection only, never dispatch permission.
+        private CodexSnapshot _resetBaseline;
         private long _nextSpendRead;
         private string _spendHome;
         private bool _spendWatchRunning;
@@ -1496,10 +1498,24 @@ namespace CodexTray
                 currentUsed.HasValue && currentUsed.Value < previousUsed.Value && currentUsed.Value < 100;
         }
 
+        internal static CodexSnapshot KeepResetBaseline(CodexSnapshot previous,CodexSnapshot sample,long now)
+        {
+            // A failed/partial stdio read at rollover must not erase the last complete pair.
+            // Retain at most two minutes (and only within the exact same profile); its permission
+            // flags are intentionally never copied back into the live quota sample.
+            if(sample==null||string.IsNullOrEmpty(sample.ActiveCodexHome))return null;
+            if(Fresh(sample,now)&&!sample.OrdinaryPermissionMalformed&&
+                sample.LivePrimaryUsed.HasValue&&sample.LivePrimaryReset.HasValue&&
+                sample.LiveSecondaryUsed.HasValue&&sample.LiveSecondaryReset.HasValue)return sample;
+            if(previous!=null&&string.Equals(previous.ActiveCodexHome,sample.ActiveCodexHome,StringComparison.OrdinalIgnoreCase)&&
+                previous.QuotaObservedEpoch.HasValue&&previous.QuotaObservedEpoch.Value<=now&&now-previous.QuotaObservedEpoch.Value<=120)return previous;
+            return null;
+        }
+
         private void ReadCachedSpendPermission(CodexSnapshot snap, long now, bool watchRunning)
         {
             bool homeChanged = _spendHome != snap.ActiveCodexHome;
-            if (homeChanged) { _observedQuotaResetWindow = null; _observedQuotaResetAt = null; }
+            if (homeChanged) { _observedQuotaResetWindow = null; _observedQuotaResetAt = null; _resetBaseline = null; }
             bool boundary = _cachedSpend != null && now >= _nextBoundarySpendRead &&
                 ((_cachedSpend.LivePrimaryReset.HasValue && _cachedSpend.LivePrimaryReset <= now && _cachedSpend.QuotaObservedEpoch < _cachedSpend.LivePrimaryReset) ||
                  (_cachedSpend.LiveSecondaryReset.HasValue && _cachedSpend.LiveSecondaryReset <= now && _cachedSpend.QuotaObservedEpoch < _cachedSpend.LiveSecondaryReset));
@@ -1507,16 +1523,19 @@ namespace CodexTray
             {
                 // Compare a new live window to the last known identity. On startup the latest
                 // transcript is merely prior evidence, never authority for the new quota.
-                long? old5 = (!homeChanged && _cachedSpend != null ? _cachedSpend.LivePrimaryReset : null) ?? snap.Reset5hEpoch;
-                long? old7 = (!homeChanged && _cachedSpend != null ? _cachedSpend.LiveSecondaryReset : null) ?? snap.ResetWeeklyEpoch;
-                double? used5 = (!homeChanged && _cachedSpend != null ? _cachedSpend.LivePrimaryUsed : null) ?? (snap.HasPrimaryQuota ? (double?)snap.Used5hPct : null);
-                double? used7 = (!homeChanged && _cachedSpend != null ? _cachedSpend.LiveSecondaryUsed : null) ?? (snap.HasSecondaryQuota ? (double?)snap.UsedWeeklyPct : null);
+                CodexSnapshot baseline=KeepResetBaseline(_resetBaseline,new CodexSnapshot{ActiveCodexHome=snap.ActiveCodexHome},now);
+                CodexSnapshot last=baseline??(!homeChanged ? _cachedSpend : null);
+                long? old5 = (last!=null ? last.LivePrimaryReset : null) ?? snap.Reset5hEpoch;
+                long? old7 = (last!=null ? last.LiveSecondaryReset : null) ?? snap.ResetWeeklyEpoch;
+                double? used5 = (last!=null ? last.LivePrimaryUsed : null) ?? (snap.HasPrimaryQuota ? (double?)snap.Used5hPct : null);
+                double? used7 = (last!=null ? last.LiveSecondaryUsed : null) ?? (snap.HasSecondaryQuota ? (double?)snap.UsedWeeklyPct : null);
                 _spendHome = snap.ActiveCodexHome;
                 _nextSpendRead = now + (watchRunning ? 10 : 15);
                 _nextBoundarySpendRead = now + 10;
                 _cachedSpend = new CodexSnapshot { ActiveCodexHome = snap.ActiveCodexHome };
                 RefreshSpendPermission(_cachedSpend);
                 long observed = NowEpoch();
+                _resetBaseline=KeepResetBaseline(baseline,_cachedSpend,observed);
                 if (CanAttemptWithoutCredits(_cachedSpend,observed))
                 {
                     bool reset5 = IsLiveReset(old5,used5,_cachedSpend.LivePrimaryReset,_cachedSpend.LivePrimaryUsed,observed);

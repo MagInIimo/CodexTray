@@ -2,6 +2,11 @@
 
 All notable changes to **CodexTray** from `v1.0.0` onward. Downloads are available on the [releases page](https://github.com/MagInIimo/CodexTray/releases).
 
+## v2.1.8
+
+- Retain the last complete live quota-window observation for up to 120 seconds on the same Codex profile when a transient stdio read fails during rollover. It is reset evidence only; stale/unknown permission cannot authorize a send, and the fresh quota, delay, exact chat and receipt checks remain in force.
+- Show a waiting status instead of “Ready to send” when the verified reset has not yet passed the configured send buffer or eligibility checks. Add explicit quota gate and reset timestamps to the voluntary diagnostic report, with no change to its privacy safeguards.
+
 ## v2.1.7
 
 - Add a localized **Export diagnostic logs** action to the tray context menu. Export bounded, privacy-safe diagnostics, selected-chat state and decision reasons, and dispatch phase timings; no conversation titles, messages, credentials, raw configuration, or local folder names. Nothing is uploaded automatically.

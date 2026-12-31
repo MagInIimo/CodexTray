@@ -25,12 +25,13 @@ namespace CodexTray
         private static readonly char[] Separators={' ', ';', ','};
         private static readonly HashSet<string> Codes=Set("APP_START POLL_ERROR POLL_GATE TARGET_GATE MANUAL_GATE DISPATCH_START DISPATCH_RESULT PHASES DRAFT_PROBE DAEMON_RESULT RECEIPT EXPORT");
         private static readonly HashSet<string> Gates=Set("BatchInProgress DialogOpen PromptEditorOpen AutoDisabled QuotaNotAuthorized EvaluateTargets BusyOrEditing NoIdleSelectedTarget Requested TransportBackoff Working RecipientNotEligible WindowNotDue AlreadyAttemptedOrPending Ready");
+        private static readonly HashSet<string> QuotaReasons=Set("Authorized MissingOrStale WorkspaceBlocked SpendControl MalformedPermission PrimaryExhausted WeeklyExhausted ServerDenied MissingAuthorization");
         private static readonly HashSet<string> Reasons=Set("PollException D01 D02 D03 D04 D05 D06 D07 D08 D09 InvalidChat WindowNotVerified ComposerNotUnique ActiveChatNotVerified SendActionNotUnique Verified ComposerBusy DraftOrAttachmentNotReady ComposerNotVerified ChatStateUnreadable WindowNotUnique ChatNotOpened RouteNotVerified WindowNotActivated ChatChanged Unknown");
         private static readonly HashSet<string> Outcomes=Set("Incomplete TargetNotFound InitialQuotaUnavailable InitialEligibilityDenied DraftNotVerified DaemonUnavailable TargetChangedOrUnavailable TurnChanged ReceiptLogUnavailable MessageTooLong ReservationSaveFailed ReservationDenied NotSubmitted Confirmed ReceiptUnconfirmed");
         private static readonly HashSet<string> States=Set("Idle Working Limit5h LongLimit Completed Aborted OldLimit ReadyAfterLimit Unknown Empty Occupied");
         private static readonly HashSet<string> PhaseNames=new HashSet<string>(Enum.GetNames(typeof(DispatchPhase)),StringComparer.Ordinal);
         private static readonly IDictionary<string,HashSet<string>> Keys=new Dictionary<string,HashSet<string>>(StringComparer.Ordinal){
-            {"APP_START",Set("version")},{"POLL_ERROR",Set("reason")},{"POLL_GATE",Set("gate selected")},
+            {"APP_START",Set("version")},{"POLL_ERROR",Set("reason")},{"POLL_GATE",Set("gate selected quota")},
             {"TARGET_GATE",Set("target state limit retry gate")},{"MANUAL_GATE",Set("gate count")},
             {"DISPATCH_START",Set("target automatic")},{"DISPATCH_RESULT",Set("target result outcome transport elapsedMs")},
             {"PHASES",Set("target phase elapsedMs")},{"DRAFT_PROBE",Set("target state reason waiting")},
@@ -73,6 +74,7 @@ namespace CodexTray
                 case "gate":return Gates.Contains(v)?v:null;
                 case "state":return States.Contains(v)?v:null;
                 case "reason":return Reasons.Contains(v)?v:null;
+                case "quota":return QuotaReasons.Contains(v)?v:null;
                 case "outcome":return Outcomes.Contains(v)?v:null;
                 case "phase":return PhaseNames.Contains(v)?v:null;
                 case "transport":return v=="NotSubmitted"||v=="Accepted"||v=="Uncertain"?v:null;
@@ -241,6 +243,19 @@ namespace CodexTray
         }
         private static string Pct(double? n) {return n.HasValue&&!double.IsNaN(n.Value)&&n.Value>=0&&n.Value<=100?n.Value.ToString("0.##",Inv):"unknown";}
         private static string SafeState(ThreadStateKind s) {string name=Enum.GetName(typeof(ThreadStateKind),s);return name!=null&&States.Contains(name)?name:"Unknown";}
+        internal static string QuotaGate(CodexSnapshot snap,bool allowCredits,long now)
+        {
+            if(CodexMonitor.CanDispatch(snap,allowCredits,now))return "Authorized";
+            if(snap==null||!snap.QuotaObservedEpoch.HasValue||snap.QuotaObservedEpoch.Value>now||now-snap.QuotaObservedEpoch.Value>90)return "MissingOrStale";
+            if(snap.WorkspaceSpendBlocked)return "WorkspaceBlocked";
+            if(snap.SpendControlReached==true)return "SpendControl";
+            if(snap.OrdinaryPermissionMalformed)return "MalformedPermission";
+            if(snap.LiveSecondaryUsed==100)return "WeeklyExhausted";
+            if(snap.LivePrimaryUsed==100)return "PrimaryExhausted";
+            if(snap.OrdinaryUsageAllowed==false)return "ServerDenied";
+            return "MissingAuthorization";
+        }
+        private static string Epoch(long? n){return n.HasValue?(Number(n.Value.ToString(Inv),946684800L,4102444800L)??"unknown"):"unknown";}
         internal static string Snapshot(AppConfig cfg,CodexSnapshot snap,string codexExe)
         {
             // Pure projection in memory on the UI thread, not a serialization of either input.
@@ -259,6 +274,9 @@ namespace CodexTray
                     long epoch=(long)(DateTime.UtcNow-new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc)).TotalSeconds;
                     string age="unknown";if(snap.QuotaObservedEpoch.HasValue&&snap.QuotaObservedEpoch.Value>=946684800L&&snap.QuotaObservedEpoch.Value<=epoch)
                         age=Math.Min(86401L,epoch-snap.QuotaObservedEpoch.Value).ToString(Inv);
+                    b.AppendLine("DispatchQuotaGate="+QuotaGate(snap,cfg!=null&&cfg.AllowCredits,epoch));
+                    b.AppendLine("PrimaryResetEpoch="+Epoch(snap.LivePrimaryReset)+" WeeklyResetEpoch="+Epoch(snap.LiveSecondaryReset)+
+                        " ObservedResetWindowEpoch="+Epoch(snap.ObservedResetWindowEpoch)+" ObservedResetAtEpoch="+Epoch(snap.ObservedResetAtEpoch));
                     b.AppendLine("QuotaSampleAgeSeconds="+age+" (86401=over one day; unknown is not a zero balance)");
                     b.AppendLine("Observed5hUsedPct="+(age=="unknown"?"unknown":Pct(snap.LivePrimaryUsed))+" ObservedWeeklyUsedPct="+(age=="unknown"?"unknown":Pct(snap.LiveSecondaryUsed))+" (observation only, not current authorization)");
                     b.AppendLine("ActiveHomeDrive="+DriveLabel(snap.ActiveCodexHome)+" KnownHomeCount="+(snap.KnownCodexHomes==null?"unknown":Within(snap.KnownCodexHomes.Count,0,10000)));

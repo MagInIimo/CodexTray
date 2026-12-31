@@ -387,7 +387,7 @@ namespace CodexTray
         public CodexTrayApp()
         {
             _config = AppConfig.Load();
-            DiagnosticExport.Note("APP_START", "version=2.1.7");
+            DiagnosticExport.Note("APP_START", "version=" + typeof(CodexTrayApp).Assembly.GetName().Version);
             Loc.SetLanguage(_config.Language);
             _myPid = (uint)Process.GetCurrentProcess().Id;
 
@@ -919,7 +919,8 @@ namespace CodexTray
             CheckDelayedReceipts(snap, now);
             string pollGate = _folderPickerOpen ? "DialogOpen" : _popup.IsPromptEditorOpen ? "PromptEditorOpen" :
                 !_config.AutoEnabled ? "AutoDisabled" : !CodexMonitor.CanDispatch(snap, _config.AllowCredits, now) ? "QuotaNotAuthorized" : "EvaluateTargets";
-            DiagnosticExport.Note("POLL_GATE", "gate=" + pollGate + " selected=" + (_config.SelectedThreadIds == null ? 0 : _config.SelectedThreadIds.Count));
+            DiagnosticExport.Note("POLL_GATE", "gate=" + pollGate + " selected=" + (_config.SelectedThreadIds == null ? 0 : _config.SelectedThreadIds.Count) +
+                " quota=" + DiagnosticExport.QuotaGate(snap,_config.AllowCredits,now));
             if (pollGate != "EvaluateTargets") return;
             List<ThreadInfo> ready = new List<ThreadInfo>();
             foreach (ThreadInfo ti in snap.Threads)
