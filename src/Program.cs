@@ -905,9 +905,32 @@ namespace CodexTray
                          "Пауза: доступну квоту або дозволені кредити не підтверджено.");
         }
 
+        internal static int PruneConfirmedMissingSelections(AppConfig cfg, CodexSnapshot snap)
+        {
+            if (cfg == null || snap == null || cfg.SelectedThreadIds == null || snap.ConfirmedMissingSelections == null ||
+                snap.ConfirmedMissingSelections.Count == 0 || snap.SelectionScanHome == null ||
+                !string.Equals((cfg.CodexHomePath ?? "").Trim(), snap.SelectionScanHome, StringComparison.OrdinalIgnoreCase)) return 0;
+            var absent = new HashSet<string>(snap.ConfirmedMissingSelections, StringComparer.OrdinalIgnoreCase);
+            // A visible live row always supersedes the negative evidence. Preserve drafts and
+            // receipt history, and change only selection, not the actual Codex chat or its data.
+            foreach (ThreadInfo ti in snap.Threads) if (ti != null) absent.Remove(ti.Id);
+            List<string> previous = cfg.SelectedThreadIds;
+            List<string> next = previous.FindAll(delegate(string id) { return !absent.Contains(id); });
+            int removed = previous.Count - next.Count;
+            if (removed == 0) return 0;
+            cfg.SelectedThreadIds = next;
+            if (!cfg.TrySave()) { cfg.SelectedThreadIds = previous; return 0; }
+            return removed;
+        }
+
         private void ApplyPollSnapshot(CodexSnapshot snap)
         {
             long now = CodexMonitor.NowEpoch();
+            if (!_sending && !_folderPickerOpen && !_popup.IsPromptEditorOpen)
+            {
+                int removed = PruneConfirmedMissingSelections(_config, snap);
+                if (removed > 0) DiagnosticExport.Note("SELECTION_PRUNED", "count=" + removed);
+            }
             _observedResetEpoch = snap.ObservedResetWindowEpoch;
             _observedResetAtEpoch = snap.ObservedResetAtEpoch;
             _lastSnapshot = snap;

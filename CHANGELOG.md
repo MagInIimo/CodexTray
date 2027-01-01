@@ -2,6 +2,10 @@
 
 All notable changes to **CodexTray** from `v1.0.0` onward. Downloads are available on the [releases page](https://github.com/MagInIimo/CodexTray/releases).
 
+## v2.1.9
+
+- Automatically clear obsolete selected chat IDs after a complete rollout scan and successful read-only checks of the local state databases confirm they no longer exist. A capped recent list, unavailable database or partial scan cannot remove a selection. Preserve per-chat text and receipt history.
+
 ## v2.1.8
 
 - Retain the last complete live quota-window observation for up to 120 seconds on the same Codex profile when a transient stdio read fails during rollover. It is reset evidence only; stale/unknown permission cannot authorize a send, and the fresh quota, delay, exact chat and receipt checks remain in force.

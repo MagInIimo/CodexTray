@@ -1106,7 +1106,7 @@ namespace CodexTray
         }
 
         // SQLite metadata reader (system SQLite, read-only, narrow parameterized projections).
-        private sealed class ReadDatabase : IDisposable
+        internal sealed class ReadDatabase : IDisposable
         {
             private IntPtr _db;
             private const string Dll = "winsqlite3.dll";

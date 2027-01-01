@@ -1357,12 +1357,45 @@ namespace CodexTray
             }
             finally { popup.Close(); }
         }
+        static void DeletedSelections(string dir)
+        {
+            string home=Path.Combine(dir,"selection-home"), sessions=Path.Combine(home,"sessions"), archive=Path.Combine(home,"archived_sessions");
+            Directory.CreateDirectory(sessions); Directory.CreateDirectory(archive);
+            string dbPath=Path.Combine(home,"state_5.sqlite"); IntPtr db=IntPtr.Zero;
+            var owned=new List<string>();
+            try
+            {
+                Check(sqlite3_open_v2(Utf8.GetBytes(dbPath+"\0"),out db,6,IntPtr.Zero)==0,"Synthetic selection state DB created");
+                FixtureSql(db,"CREATE TABLE threads(id TEXT PRIMARY KEY, archived INTEGER); INSERT INTO threads VALUES ('"+B+"',0);");
+                sqlite3_close(db);db=IntPtr.Zero;
+                string old=Path.Combine(archive,"rollout-2025-01-01-"+C+".jsonl");File.WriteAllText(old,"{}");owned.Add(old);File.SetLastWriteTimeUtc(old,DateTime.UtcNow.AddDays(-100));
+                for(int i=0;i<65;i++) { string f=Path.Combine(sessions,"rollout-"+Guid.NewGuid().ToString("D")+".jsonl");File.WriteAllText(f,"{}");owned.Add(f); }
+                var homes=new List<string>{home};HashSet<string> all;bool complete;
+                var recent=CodexMonitor.FindRecentRollouts(homes,60,out all,out complete);
+                Check(complete&&recent.Count==60&&all.Count==66&&all.Contains(C),"Full archive inventory retains selected chat outside 60-row cap");
+                var missing=CodexMonitor.FindConfirmedMissingSelections(new[]{A,B,C,"not-a-uuid"},homes,all,complete);
+                Check(missing.Count==1&&missing.Contains(A),"Only confirmed deleted UUID removed; DB-only and archived chats kept");
+                Check(CodexMonitor.FindConfirmedMissingSelections(new[]{A},homes,all,false).Count==0,"Partial inventory never removes a selection");
+                Check(CodexMonitor.FindConfirmedMissingSelections(new[]{A},new List<string>{home,Path.Combine(dir,"absent-home")},all,true).Count==0,"Missing database in another home is unknown");
+                Check(CodexMonitor.FindConfirmedMissingSelections(new[]{B},homes,all,true).Count==0,"Database-only chat is retained");
+                var cfg=Config();cfg.CodexHomePath=home;cfg.SelectedThreadIds=new List<string>{A,B,C};cfg.SetThreadMessage(A,"keep draft");cfg.SentHistory[A]=new SentRecord{PendingText="keep receipt",PendingOffset=12};
+                var snap=new CodexSnapshot{SelectionScanHome=home,ConfirmedMissingSelections=missing};
+                snap.Threads.Add(new ThreadInfo{Id=A});Check(CodexTrayApp.PruneConfirmedMissingSelections(cfg,snap)==0,"Visible result supersedes negative evidence");snap.Threads.Clear();
+                cfg.CodexHomePath=home+"-changed";Check(CodexTrayApp.PruneConfirmedMissingSelections(cfg,snap)==0,"Stale configured home result cannot remove selections");cfg.CodexHomePath=home;
+                Check(CodexTrayApp.PruneConfirmedMissingSelections(cfg,snap)==1&&!cfg.SelectedThreadIds.Contains(A)&&cfg.SelectedThreadIds.Contains(B)&&cfg.SelectedThreadIds.Contains(C),"Exact confirmed missing selection pruned without removing survivors");
+                Check(cfg.GetThreadMessageOverride(A)=="keep draft"&&cfg.SentHistory[A].PendingText=="keep receipt","Cleanup never erases draft or receipt history");
+                Check(CodexTrayApp.PruneConfirmedMissingSelections(cfg,snap)==0,"Repeated cleanup is idempotent");
+                string odd=Path.Combine(sessions,"unexpected.jsonl");File.WriteAllText(odd,"{}");owned.Add(odd);
+                CodexMonitor.FindRecentRollouts(homes,60,out all,out complete);Check(!complete,"Noncanonical rollout name prevents absence inference");
+            }
+            finally { if(db!=IntPtr.Zero) sqlite3_close(db);foreach(string f in owned) if(File.Exists(f))File.Delete(f);foreach(string f in new[]{dbPath,dbPath+"-wal",dbPath+"-shm",dbPath+"-journal"})if(File.Exists(f))File.Delete(f);if(Directory.Exists(sessions))Directory.Delete(sessions);if(Directory.Exists(archive))Directory.Delete(archive);if(Directory.Exists(home))Directory.Delete(home); }
+        }
         [STAThread] public static int Main(string[] args)
         {
             try { if(args.Length!=1) return 2; var dir=args[0];
                 Messages(dir); Credits(CodexMonitor.NowEpoch()); ParseCreditData(CodexMonitor.NowEpoch()); Receipts(dir); Recipients(CodexMonitor.NowEpoch()); Preview(CodexMonitor.NowEpoch()); UsageShares(CodexMonitor.NowEpoch()); TokenEvents(CodexMonitor.NowEpoch()); UsageUi(CodexMonitor.NowEpoch()); ButtonContentCenters(); PetData(dir); PetArtwork(dir);
                 PetDatabase(dir); PetVisibility(dir); Metadata(dir); ConcurrentEditor(); DrawerLayout(); IntegratedEditor(CodexMonitor.NowEpoch()); DrawerPreviewPositions(); ChatViewport(CodexMonitor.NowEpoch()); CalendarUsage(CodexMonitor.NowEpoch()); ExpandedLanguages(CodexMonitor.NowEpoch()); WidgetWindows(CodexMonitor.NowEpoch()); DispatchReservation(CodexMonitor.NowEpoch()); RunningStop(CodexMonitor.NowEpoch()); VerifiedTurnIdentity(); BudgetStopResume(dir,CodexMonitor.NowEpoch()); EarlyReset(CodexMonitor.NowEpoch()); CreditStopUi(CodexMonitor.NowEpoch()); LiveQuotaFallback(CodexMonitor.NowEpoch()); DraftRouteIdentity(); ComposerReadiness(); DraftReservationStorage(dir,CodexMonitor.NowEpoch()); NativeDraftReceipt(dir);
-                HistoricalRetryEvidence();
+                HistoricalRetryEvidence(); DeletedSelections(dir);
                 Check(DraftTransport.IsVerifiedPaddingValue("\n",true),"Exact trailingBreak plus a single provider newline is empty");
                 Check(DraftTransport.IsVerifiedPaddingValue("\r",true)&&DraftTransport.IsVerifiedPaddingValue(" ",true),"Only one-character whitespace is accepted as structural padding");
                 Check(!DraftTransport.IsVerifiedPaddingValue("\n",false)&&!DraftTransport.IsVerifiedPaddingValue("x",true)&&!DraftTransport.IsVerifiedPaddingValue("  ",true)&&!DraftTransport.IsVerifiedPaddingValue(null,true),"No structural marker, real text, multiple whitespace or missing value cannot infer blank");

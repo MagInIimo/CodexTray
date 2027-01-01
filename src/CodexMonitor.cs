@@ -82,6 +82,9 @@ namespace CodexTray
         public List<string> KnownCodexHomes { get; set; }
         public string EmptyReason { get; set; } // "", "no_folder", "no_sessions", "no_limits"
         public List<ThreadInfo> Threads { get; set; }
+        // Negative evidence is valid only for a complete fresh scan of the same configured home.
+        internal List<string> ConfirmedMissingSelections { get; set; }
+        internal string SelectionScanHome { get; set; }
         // Observed local top-level chat tokens, not a division of account quota.
         public List<ChatUsageRow> ChatUsageRows { get; set; }
         public long TotalObservedTokens { get; set; }
@@ -95,6 +98,7 @@ namespace CodexTray
         public CodexSnapshot()
         {
             Threads = new List<ThreadInfo>();
+            ConfirmedMissingSelections = new List<string>();
             ChatUsageRows = new List<ChatUsageRow>();
             ChatUsagePartial = true;
             Remaining5hHistory = new float[0];
@@ -436,7 +440,20 @@ namespace CodexTray
                 _lastConfiguredHome = cfgHome;
                 _cachedHomes = ResolveCodexHomes(cfg, out _anySessionsDirFound);
                 RefreshSessionNamesIfChanged(_cachedHomes);
-                _cachedFiles = FindRecentRollouts(_cachedHomes, 60);
+                HashSet<string> allRolloutIds;
+                bool completeInventory;
+                _cachedFiles = FindRecentRollouts(_cachedHomes, 60, out allRolloutIds, out completeInventory);
+                // The recent list has a display cap; only the full scan plus successful read-only
+                // state DB lookups can prove a selection is gone. Never prune on a partial poll.
+                string normalized = string.IsNullOrEmpty(cfgHome) ? null : NormalizeCodexHome(cfgHome);
+                bool configuredHomeValid = string.IsNullOrEmpty(cfgHome) ||
+                    (_cachedHomes.Count == 1 && string.Equals(normalized, _cachedHomes[0], StringComparison.OrdinalIgnoreCase));
+                if (configuredHomeValid)
+                {
+                    snap.SelectionScanHome = cfgHome;
+                    var selectedIds = cfg == null || cfg.SelectedThreadIds == null ? new string[0] : cfg.SelectedThreadIds.ToArray();
+                    snap.ConfirmedMissingSelections = FindConfirmedMissingSelections(selectedIds, _cachedHomes, allRolloutIds, completeInventory);
+                }
             }
 
             snap.KnownCodexHomes = new List<string>(_cachedHomes);
@@ -733,8 +750,41 @@ namespace CodexTray
             }
         }
 
-        private List<FileInfo> FindRecentRollouts(List<string> homes, int limit)
+        internal static List<string> FindConfirmedMissingSelections(IEnumerable<string> selected, IList<string> homes,
+            HashSet<string> allRolloutIds, bool completeInventory)
         {
+            var absent = new List<string>();
+            if (!completeInventory || homes == null || homes.Count == 0 || allRolloutIds == null || selected == null) return absent;
+            var candidates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string id in selected)
+            {
+                Guid parsed;
+                if (Guid.TryParseExact(id, "D", out parsed) && !allRolloutIds.Contains(id)) candidates.Add(id);
+            }
+            if (candidates.Count == 0) return absent;
+            try
+            {
+                foreach (string home in homes)
+                {
+                    // A missing/locked/obsolete DB or schema is unknown, not deletion.
+                    using (var db = new DraftTransport.ReadDatabase(Path.Combine(home, "state_5.sqlite")))
+                    {
+                        foreach (string id in new List<string>(candidates))
+                            if (db.Query("SELECT id FROM threads WHERE id=?1 COLLATE NOCASE LIMIT 2", id) != null)
+                                candidates.Remove(id);
+                    }
+                    if (candidates.Count == 0) return absent;
+                }
+                absent.AddRange(candidates);
+            }
+            catch { }
+            return absent;
+        }
+
+        internal static List<FileInfo> FindRecentRollouts(List<string> homes, int limit, out HashSet<string> allRolloutIds, out bool completeInventory)
+        {
+            allRolloutIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            completeInventory = homes != null && homes.Count > 0;
             List<FileInfo> list = new List<FileInfo>();
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (homes == null) return list;
@@ -744,9 +794,14 @@ namespace CodexTray
                     Path.Combine(homes[h], "sessions"),
                     Path.Combine(homes[h], "archived_sessions")
                 };
+                // Enumerate the home once so a failed access cannot masquerade as an empty folder.
+                HashSet<string> presentDirs;
+                try { presentDirs = new HashSet<string>(Directory.GetDirectories(homes[h]), StringComparer.OrdinalIgnoreCase); }
+                catch { completeInventory = false; continue; }
+                if (!presentDirs.Contains(subDirs[0]) && !presentDirs.Contains(subDirs[1])) completeInventory = false;
                 for (int s = 0; s < subDirs.Length; s++)
                 {
-                    if (!Directory.Exists(subDirs[s])) continue;
+                    if (!presentDirs.Contains(subDirs[s])) continue;
                     try
                     {
                         string[] files = Directory.GetFiles(subDirs[s], "*.jsonl", SearchOption.AllDirectories);
@@ -756,10 +811,15 @@ namespace CodexTray
                             if (string.Equals(Path.GetFileName(fp), "session_index.jsonl", StringComparison.OrdinalIgnoreCase))
                                 continue;
                             if (!seen.Add(fp)) continue;
-                            try { list.Add(new FileInfo(fp)); } catch { }
+                            // Canonical rollout filenames embed the UUID. Unknown filenames are
+                            // conservatively not proof of absence (some installs use other layouts).
+                            Match id = Regex.Match(Path.GetFileName(fp), @"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$", RegexOptions.IgnoreCase);
+                            if (id.Success) allRolloutIds.Add(id.Groups[1].Value);
+                            else completeInventory = false;
+                            try { list.Add(new FileInfo(fp)); } catch { completeInventory = false; }
                         }
                     }
-                    catch { }
+                    catch { completeInventory = false; }
                 }
             }
             list.Sort(delegate(FileInfo a, FileInfo b) { return b.LastWriteTimeUtc.CompareTo(a.LastWriteTimeUtc); });
