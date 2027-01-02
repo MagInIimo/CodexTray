@@ -180,6 +180,9 @@ namespace CodexTray
         private List<string> _cachedHomes = new List<string>();
         private bool _anySessionsDirFound;
         private List<FileInfo> _cachedFiles = new List<FileInfo>();
+        private List<FileInfo> _cachedInventory = new List<FileInfo>();
+        private List<FileInfo> _cachedVisibleFiles = new List<FileInfo>();
+        private string _cachedVisibleSelectionKey;
         private Dictionary<string, string> _cachedNames = new Dictionary<string, string>();
         private readonly byte[] _readBuf = new byte[32768];
         private readonly MemoryStream _lineBuf = new MemoryStream(1024);
@@ -442,7 +445,11 @@ namespace CodexTray
                 RefreshSessionNamesIfChanged(_cachedHomes);
                 HashSet<string> allRolloutIds;
                 bool completeInventory;
-                _cachedFiles = FindRecentRollouts(_cachedHomes, 60, out allRolloutIds, out completeInventory);
+                // Inventory is uncapped. The original 60-file telemetry lane stays independent
+                // of the UI recipient list; background CLI/agent activity cannot crowd out chats.
+                _cachedInventory = FindRecentRollouts(_cachedHomes, int.MaxValue, out allRolloutIds, out completeInventory);
+                _cachedFiles = _cachedInventory.GetRange(0, Math.Min(60, _cachedInventory.Count));
+                _cachedVisibleSelectionKey = null;
                 // The recent list has a display cap; only the full scan plus successful read-only
                 // state DB lookups can prove a selection is gone. Never prune on a partial poll.
                 string normalized = string.IsNullOrEmpty(cfgHome) ? null : NormalizeCodexHome(cfgHome);
@@ -475,20 +482,36 @@ namespace CodexTray
             var usageSamples = new List<ChatUsageSample>();
             var usageThreads = new List<ThreadInfo>();
             var usageSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var visibleSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            for (int i = 0; i < _cachedFiles.Count; i++)
+            var legacyVisibleSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var selectedIdsForView = new HashSet<string>(cfg.SelectedThreadIds ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+            var selectedKey = string.Join("|", (cfg.SelectedThreadIds ?? new List<string>()).ToArray());
+            if (_cachedVisibleSelectionKey != selectedKey)
             {
-                FileInfo fi = _cachedFiles[i];
-                string path = fi.FullName;
+                _cachedVisibleFiles = SelectVisibleRollouts(_cachedInventory, selectedIdsForView, 20, _cachedNames);
+                _cachedVisibleSelectionKey = selectedKey;
+            }
+            var visiblePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (FileInfo f in _cachedVisibleFiles) visiblePaths.Add(f.FullName);
+            var pollFiles = new List<FileInfo>(_cachedFiles);
+            var included = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (FileInfo f in _cachedFiles) included.Add(f.FullName);
+            foreach (FileInfo f in _cachedVisibleFiles) if (included.Add(f.FullName)) pollFiles.Add(f);
 
-                if (snap.Threads.Count >= 20 && fi.LastWriteTimeUtc < DateTime.UtcNow.AddHours(-30)) continue;
+            for (int i = 0; i < pollFiles.Count; i++)
+            {
+                FileInfo fi = pollFiles[i];
+                string path = fi.FullName;
+                bool visible = visiblePaths.Contains(path);
+                // Preserve the old telemetry cap, age cutoff and sampling order.
+                bool telemetry = i < _cachedFiles.Count &&
+                    !(legacyVisibleSeen.Count >= 20 && fi.LastWriteTimeUtc < DateTime.UtcNow.AddHours(-30));
+                if (!visible && !telemetry) continue;
                 MetaCacheEntry meta = GetMeta(path);
-                bool needRl = i < 12;
+                bool needRl = telemetry && i < 12;
                 if (meta.IsSubagent && !needRl) continue;
                 RolloutCacheEntry entry = UpdateRolloutCache(path, needRl || i < 25, fi.LastWriteTimeUtc);
 
-                if (entry.LastRlTs.HasValue && (entry.Used5h.HasValue || entry.Used7d.HasValue))
+                if (telemetry && entry.LastRlTs.HasValue && (entry.Used5h.HasValue || entry.Used7d.HasValue))
                 {
                     if (!freshestRlTs.HasValue || entry.LastRlTs.Value > freshestRlTs.Value)
                     {
@@ -551,8 +574,9 @@ namespace CodexTray
                 ti.LastUserMsgTs = entry.LastUserMsgTs;
                 ti.ErrorMessage = entry.LastCompleteErrMsg;
 
-                if (meta.IsInteractive && snap.Threads.Count < 20 && visibleSeen.Add(ti.Id)) snap.Threads.Add(ti);
-                if (usageSeen.Add(ti.Id))
+                if (telemetry && meta.IsInteractive && legacyVisibleSeen.Count < 20) legacyVisibleSeen.Add(ti.Id);
+                if (visible && meta.IsInteractive) snap.Threads.Add(ti);
+                if (telemetry && usageSeen.Add(ti.Id))
                 {
                     string usageTitle;
                     if (!_cachedNames.TryGetValue(ti.Id, out usageTitle) || string.IsNullOrWhiteSpace(usageTitle))
@@ -634,7 +658,7 @@ namespace CodexTray
                 else ti.State = ThreadStateKind.Idle;
 
                 // Codex sometimes stops at 99% used_percent and emits usage_limit_exceeded without a final 100% rate_limits event.
-                if (ti.State == ThreadStateKind.Limit5h && compUtc.HasValue &&
+                if (legacyVisibleSeen.Contains(ti.Id) && ti.State == ThreadStateKind.Limit5h && compUtc.HasValue &&
                     (!freshestRlTs.HasValue || compUtc.Value >= freshestRlTs.Value.AddSeconds(-2)) &&
                     snap.Reset5hEpoch.HasValue && now < snap.Reset5hEpoch.Value)
                 {
@@ -825,6 +849,31 @@ namespace CodexTray
             list.Sort(delegate(FileInfo a, FileInfo b) { return b.LastWriteTimeUtc.CompareTo(a.LastWriteTimeUtc); });
             if (list.Count > limit) list.RemoveRange(limit, list.Count - limit);
             return list;
+        }
+
+        internal List<FileInfo> SelectVisibleRollouts(List<FileInfo> inventory, HashSet<string> selected, int limit,
+            Dictionary<string, string> names)
+        {
+            var result = new List<FileInfo>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var pending = new HashSet<string>(selected ?? new HashSet<string>(), StringComparer.OrdinalIgnoreCase);
+            int recent = 0;
+            foreach (FileInfo file in inventory)
+            {
+                if (recent >= limit && pending.Count == 0) break;
+                MetaCacheEntry meta = GetMeta(file.FullName);
+                if (!meta.IsInteractive || !seen.Add(meta.Id)) continue;
+                string title;
+                if (names != null && names.TryGetValue(meta.Id, out title) && title == "Guardian review") continue;
+                bool isSelected = pending.Remove(meta.Id);
+                if (recent < limit)
+                {
+                    result.Add(file);
+                    recent++;
+                }
+                else if (isSelected) result.Add(file);
+            }
+            return result;
         }
 
         private void RefreshSessionNamesIfChanged(List<string> homes)

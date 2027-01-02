@@ -1357,6 +1357,55 @@ namespace CodexTray
             }
             finally { popup.Close(); }
         }
+        static void VisibleRollouts(string dir)
+        {
+            string root=Path.Combine(dir,"visible-rollouts");
+            Directory.CreateDirectory(root);
+            var owned=new List<string>();
+            var names=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+            var ids=new List<string>();
+            DateTime stamp=DateTime.UtcNow;
+            Func<string,string,FileInfo> add=delegate(string id,string source)
+            {
+                string path=Path.Combine(root,"rollout-"+owned.Count+"-"+id+".jsonl");
+                File.WriteAllText(path,"{\"type\":\"session_meta\",\"payload\":{\"id\":\""+id+"\",\"cwd\":\"C:\\\\Test\",\"source\":"+source+"}}\n",Utf8);
+                File.SetLastWriteTimeUtc(path,stamp.AddMinutes(-owned.Count));
+                owned.Add(path);
+                return new FileInfo(path);
+            };
+            try
+            {
+                var files=new List<FileInfo>();
+                // The user had 58 service sessions in the latest 60; also test >60 services.
+                for(int i=0;i<75;i++) files.Add(add(Guid.NewGuid().ToString("D"),i%3==0?"{\"subagent\":{}}":"\"exec\""));
+                string review=Guid.NewGuid().ToString("D");
+                names[review]="Guardian review";
+                files.Add(add(review,"\"vscode\""));
+                for(int i=0;i<24;i++)
+                {
+                    string id=Guid.NewGuid().ToString("D"); ids.Add(id);
+                    files.Add(add(id,"\"vscode\""));
+                    if(i==0) files.Add(add(id,"\"vscode\"")); // duplicate rollout for the same chat
+                }
+                var monitor=new CodexMonitor();
+                var ordinary=monitor.SelectVisibleRollouts(files,new HashSet<string>(),20,names);
+                Check(ordinary.Count==20,"20 ordinary chats survive more than 60 newer CLI/subagent sessions");
+                Check(ordinary[0].Name.Contains(ids[0])&&ordinary[19].Name.Contains(ids[19]),"Newest 20 unique interactive IDs in order, not the guardian review or duplicates");
+                var selected=new HashSet<string>{ids[0],ids[23],Guid.NewGuid().ToString("D")};
+                var pinned=monitor.SelectVisibleRollouts(files,selected,20,names);
+                Check(pinned.Count==21&&pinned[20].Name.Contains(ids[23]),"Selected older chat remains visible beyond the ordinary cap");
+                Check(monitor.SelectVisibleRollouts(files.GetRange(0,75),selected,20,names).Count==0,"Service-only files never become recipients, even for missing selections");
+                Check(monitor.SelectVisibleRollouts(files,new HashSet<string>{ids[23]},0,names).Count==1,"Selected interactive chat is preserved independently of recent cap");
+                var remaining=new List<FileInfo>(files);
+                remaining.RemoveAll(delegate(FileInfo f){return f.Name.Contains(ids[23]);});
+                Check(monitor.SelectVisibleRollouts(remaining,selected,20,names).Count==20,"Removed rollout is not resurrected by selection or cached metadata");
+            }
+            finally
+            {
+                foreach(string file in owned) if(File.Exists(file)) File.Delete(file);
+                if(Directory.Exists(root)) Directory.Delete(root);
+            }
+        }
         static void DeletedSelections(string dir)
         {
             string home=Path.Combine(dir,"selection-home"), sessions=Path.Combine(home,"sessions"), archive=Path.Combine(home,"archived_sessions");
@@ -1395,7 +1444,7 @@ namespace CodexTray
             try { if(args.Length!=1) return 2; var dir=args[0];
                 Messages(dir); Credits(CodexMonitor.NowEpoch()); ParseCreditData(CodexMonitor.NowEpoch()); Receipts(dir); Recipients(CodexMonitor.NowEpoch()); Preview(CodexMonitor.NowEpoch()); UsageShares(CodexMonitor.NowEpoch()); TokenEvents(CodexMonitor.NowEpoch()); UsageUi(CodexMonitor.NowEpoch()); ButtonContentCenters(); PetData(dir); PetArtwork(dir);
                 PetDatabase(dir); PetVisibility(dir); Metadata(dir); ConcurrentEditor(); DrawerLayout(); IntegratedEditor(CodexMonitor.NowEpoch()); DrawerPreviewPositions(); ChatViewport(CodexMonitor.NowEpoch()); CalendarUsage(CodexMonitor.NowEpoch()); ExpandedLanguages(CodexMonitor.NowEpoch()); WidgetWindows(CodexMonitor.NowEpoch()); DispatchReservation(CodexMonitor.NowEpoch()); RunningStop(CodexMonitor.NowEpoch()); VerifiedTurnIdentity(); BudgetStopResume(dir,CodexMonitor.NowEpoch()); EarlyReset(CodexMonitor.NowEpoch()); CreditStopUi(CodexMonitor.NowEpoch()); LiveQuotaFallback(CodexMonitor.NowEpoch()); DraftRouteIdentity(); ComposerReadiness(); DraftReservationStorage(dir,CodexMonitor.NowEpoch()); NativeDraftReceipt(dir);
-                HistoricalRetryEvidence(); DeletedSelections(dir);
+                HistoricalRetryEvidence(); VisibleRollouts(dir); DeletedSelections(dir);
                 Check(DraftTransport.IsVerifiedPaddingValue("\n",true),"Exact trailingBreak plus a single provider newline is empty");
                 Check(DraftTransport.IsVerifiedPaddingValue("\r",true)&&DraftTransport.IsVerifiedPaddingValue(" ",true),"Only one-character whitespace is accepted as structural padding");
                 Check(!DraftTransport.IsVerifiedPaddingValue("\n",false)&&!DraftTransport.IsVerifiedPaddingValue("x",true)&&!DraftTransport.IsVerifiedPaddingValue("  ",true)&&!DraftTransport.IsVerifiedPaddingValue(null,true),"No structural marker, real text, multiple whitespace or missing value cannot infer blank");

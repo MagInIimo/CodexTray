@@ -2,6 +2,10 @@
 
 All notable changes to **CodexTray** from `v1.0.0` onward. Downloads are available on the [releases page](https://github.com/MagInIimo/CodexTray/releases).
 
+## v2.1.10
+
+- Discover recent interactive chats before applying the 20-chat display cap. CLI runs and subagents no longer displace normal chats; selected older interactive chats remain visible. Keep the existing 60-file quota/usage telemetry lane and confirmed-deletion safeguards.
+
 ## v2.1.9
 
 - Automatically clear obsolete selected chat IDs after a complete rollout scan and successful read-only checks of the local state databases confirm they no longer exist. A capped recent list, unavailable database or partial scan cannot remove a selection. Preserve per-chat text and receipt history.
